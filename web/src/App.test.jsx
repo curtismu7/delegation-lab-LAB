@@ -55,7 +55,7 @@ function mockFetch() {
       return json({ user: b.user, groups: memberships[b.user], workspace: "t" });
     }
     if (url === "/api/consent") return json({ token: token(JSON.parse(opts.body || "{}").user || "demoUser", JSON.parse(opts.body || "{}").agent || "demo-agent"), workspace: "t" });
-    if (url === "/api/tool") {
+    if (url.startsWith("/api/tool")) {
       const b = JSON.parse(opts.body);
       const t = b.token || {};
       // gateway stage
@@ -82,7 +82,7 @@ describe("shell", () => {
     await ready();
     expect(screen.getByTestId("banner")).toHaveTextContent(/^SIMULATED/);
     expect(screen.getByTestId("mode-select")).toHaveValue("mock");
-    const ev = calls.find((c) => c.url === "/api/tool");
+    const ev = calls.find((c) => c.url.startsWith("/api/tool"));
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
   });
   it("Reset calls /api/reset", async () => {
@@ -99,6 +99,19 @@ describe("delegation & entitlement tab", () => {
     expect(screen.getByTestId("who")).toHaveTextContent("act=demo-agent");
     expect(screen.getByTestId("hops")).toHaveTextContent(/traceparent: 00-a{32}-1{16}-01/);
     expect(screen.getByTestId("facts")).toHaveTextContent("measured");
+  });
+  it("sends the picked vertical on every /api/tool call, so the hops use that pack's gateway host and not the server default", async () => {
+    await ready();
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=airlines")).toBe(true));
+    expect(calls.some((c) => c.url === "/api/tool")).toBe(false);
+    await userEvent.selectOptions(screen.getByTestId("vertical-select"), "retail");
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/scenarios?vertical=retail"))).toBe(true));
+    await userEvent.click(await screen.findByRole("button", { name: /UC9: not in the required group/ }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=retail")).toBe(true));
+    const before = calls.length;
+    await userEvent.click(screen.getByTestId("call-run"));
+    await waitFor(() => expect(calls.slice(before).some((c) => c.url === "/api/tool?vertical=retail")).toBe(true));
+    expect(calls.filter((c) => c.url.startsWith("/api/tool")).slice(-2).every((c) => c.url === "/api/tool?vertical=retail")).toBe(true);
   });
   it("routes UC9 to DENIED at the policy stage with the group reason", async () => {
     await ready();

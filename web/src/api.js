@@ -23,9 +23,11 @@ export async function consent(payload) {
 }
 
 // POST /api/tool: one agent tool call with the delegated token. 401 (gateway) and 403 (policy)
-// are DATA here, not errors.
-export async function runTool(payload) {
-  const r = await workspaceFetch("/api/tool", { method: "POST", body: JSON.stringify(payload) });
+// are DATA here, not errors. `vertical` picks the cast the server builds the hops from (host, brand);
+// without it the server uses its default pack, so a non-default pack would show the default's gateway host.
+export async function runTool(payload, vertical) {
+  const url = vertical ? `/api/tool?vertical=${encodeURIComponent(vertical)}` : "/api/tool";
+  const r = await workspaceFetch(url, { method: "POST", body: JSON.stringify(payload) });
   let body = {};
   try { body = await r.json(); } catch { /* not JSON */ }
   return { ok: r.ok, status: r.status, body };
