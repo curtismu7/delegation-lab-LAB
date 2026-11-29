@@ -106,7 +106,7 @@ export function createApp({
     const body = req.body;
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'bad_request' });
     if (body.token == null) return res.status(400).json({ error: 'token_required', detail: 'body.token (the delegated token) is required — consent first' });
-    const tool = typeof body.tool === 'string' && body.tool ? body.tool.slice(0, LIMITS.tools) : 'get_account_balance';
+    const tool = typeof body.tool === 'string' && body.tool ? body.tool.slice(0, LIMITS.tools) : castFor(req).castReadTool;
     let amount = null;
     if (body.amount !== undefined && body.amount !== null) {
       if (typeof body.amount === 'string' && body.amount.trim() === '') return res.status(400).json({ error: 'bad_amount', detail: 'amount must be a number' });

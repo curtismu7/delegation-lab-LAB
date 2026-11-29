@@ -7,16 +7,16 @@ import { setJsonView } from "./components/JsonPane";
 import { Hops } from "./components/PolicyGate";
 
 const STORY = {
-  title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["retail", "health"],
+  title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["airlines", "retail", "health"],
   rule: { name: "Delegation & entitlement policy (mock)", appliesTo: "Agent gateway", note: "n", defaults: { requiredGroup: "privileged", premiumGroup: "premiumTier", standardCeiling: 2000, premiumCeiling: 50000 } },
   tools: [
-    { name: "get_account_balance", tier: "read", lesson: "l" },
-    { name: "get_sensitive_account_details", tier: "read-sensitive", lesson: "l" },
-    { name: "create_wire_transfer", tier: "premium-write", lesson: "l" },
+    { name: "get_itinerary", tier: "read", lesson: "l" },
+    { name: "get_member_profile", tier: "read-sensitive", lesson: "l" },
+    { name: "issue_refund", tier: "premium-write", lesson: "l" },
   ],
   scenarios: [
-    { id: "consent-delegation", title: "UC1: consent mints act={agent}", user: "demoUser", groups: { demoUser: ["privileged"] }, tool: "get_account_balance", amount: null, expected: "PERMIT", lesson: "Attributable." },
-    { id: "group-entitlement", title: "UC9: not in the required group", user: "demoUser", groups: { demoUser: [] }, tool: "get_sensitive_account_details", amount: null, expected: "DENY", lesson: "Denied regardless of scopes." },
+    { id: "consent-delegation", title: "UC1: consent mints act={agent}", user: "demoUser", groups: { demoUser: ["privileged"] }, tool: "get_itinerary", amount: null, expected: "PERMIT", lesson: "Attributable." },
+    { id: "group-entitlement", title: "UC9: not in the required group", user: "demoUser", groups: { demoUser: [] }, tool: "get_member_profile", amount: null, expected: "DENY", lesson: "Denied regardless of scopes." },
   ],
   facts: [
     { id: "act-claim", status: "measured", text: "Consent mints act={agent}.", source: "agentMcpTokenService" },
@@ -26,7 +26,7 @@ const STORY = {
     { id: "say-first", title: "Say first", say: "Everything is simulated." },
     { id: "group", title: "The group gate", say: "The policy decides, not the token." },
   ],
-  cast: { castHost: "northwind", castBrand: "Northwind Retail" },
+  cast: { castHost: "airguard", castBrand: "AirGuard Airlines" },
 };
 const DIAGRAM = {
   title: "Delegation & entitlement", intro: "diagram intro",
@@ -55,7 +55,7 @@ function mockFetch() {
       return json({ user: b.user, groups: memberships[b.user], workspace: "t" });
     }
     if (url === "/api/consent") return json({ token: token(JSON.parse(opts.body || "{}").user || "demoUser", JSON.parse(opts.body || "{}").agent || "demo-agent"), workspace: "t" });
-    if (url === "/api/tool") {
+    if (url.startsWith("/api/tool")) {
       const b = JSON.parse(opts.body);
       const t = b.token || {};
       // gateway stage
@@ -64,8 +64,8 @@ function mockFetch() {
       // policy stage
       const groups = memberships[t.sub] || [];
       if (!groups.includes("privileged")) return json({ decision: "DENY", stage: "policy", code: "group_entitlement", reason: "not in the required group — regardless of scopes", tool: b.tool, user: t.sub, act: t.act, groups, tier: "Standard", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 403);
-      if (b.tool === "create_wire_transfer" && !groups.includes("premiumTier")) return json({ decision: "DENY", stage: "policy", code: "tier_tool_not_allowed", reason: "restricted to Premium members", tool: b.tool, user: t.sub, act: t.act, groups, tier: "Standard", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 403);
-      if (b.tool === "create_wire_transfer" && Number(b.amount) > 50000) return json({ decision: "DENY", stage: "policy", code: "tier_amount_exceeded", reason: "exceeds the Premium ceiling of $50000", tool: b.tool, user: t.sub, act: t.act, groups, tier: "Premium", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 403);
+      if (b.tool === "issue_refund" && !groups.includes("premiumTier")) return json({ decision: "DENY", stage: "policy", code: "tier_tool_not_allowed", reason: "restricted to Premium members", tool: b.tool, user: t.sub, act: t.act, groups, tier: "Standard", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 403);
+      if (b.tool === "issue_refund" && Number(b.amount) > 50000) return json({ decision: "DENY", stage: "policy", code: "tier_amount_exceeded", reason: "exceeds the Premium ceiling of $50000", tool: b.tool, user: t.sub, act: t.act, groups, tier: "Premium", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 403);
       return json({ decision: "PERMIT", stage: "policy", code: null, reason: "permits", tool: b.tool, user: t.sub, act: t.act, groups, tier: groups.includes("premiumTier") ? "Premium" : "Standard", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 200);
     }
     if (url === "/api/runs") return json({ workspace: "t", runs: [] });
@@ -82,7 +82,7 @@ describe("shell", () => {
     await ready();
     expect(screen.getByTestId("banner")).toHaveTextContent(/^SIMULATED/);
     expect(screen.getByTestId("mode-select")).toHaveValue("mock");
-    const ev = calls.find((c) => c.url === "/api/tool");
+    const ev = calls.find((c) => c.url.startsWith("/api/tool"));
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
   });
   it("Reset calls /api/reset", async () => {
@@ -99,6 +99,19 @@ describe("delegation & entitlement tab", () => {
     expect(screen.getByTestId("who")).toHaveTextContent("act=demo-agent");
     expect(screen.getByTestId("hops")).toHaveTextContent(/traceparent: 00-a{32}-1{16}-01/);
     expect(screen.getByTestId("facts")).toHaveTextContent("measured");
+  });
+  it("sends the picked vertical on every /api/tool call, so the hops use that pack's gateway host and not the server default", async () => {
+    await ready();
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=airlines")).toBe(true));
+    expect(calls.some((c) => c.url === "/api/tool")).toBe(false);
+    await userEvent.selectOptions(screen.getByTestId("vertical-select"), "retail");
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/scenarios?vertical=retail"))).toBe(true));
+    await userEvent.click(await screen.findByRole("button", { name: /UC9: not in the required group/ }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=retail")).toBe(true));
+    const before = calls.length;
+    await userEvent.click(screen.getByTestId("call-run"));
+    await waitFor(() => expect(calls.slice(before).some((c) => c.url === "/api/tool?vertical=retail")).toBe(true));
+    expect(calls.filter((c) => c.url.startsWith("/api/tool")).slice(-2).every((c) => c.url === "/api/tool?vertical=retail")).toBe(true);
   });
   it("routes UC9 to DENIED at the policy stage with the group reason", async () => {
     await ready();
@@ -132,7 +145,7 @@ describe("diagram tab", () => {
     expect(await screen.findByText("Gateway: chain + actor allow-list")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Diagram" })).toHaveAttribute("aria-current", "page"); // shell-bar pill nav marks the current page
     expect(screen.getByRole("link", { name: "Delegation & entitlement" })).not.toHaveAttribute("aria-current");
-    expect(calls.some((c) => c.url.startsWith("/api/diagram?vertical=retail"))).toBe(true);
+    expect(calls.some((c) => c.url.startsWith("/api/diagram?vertical=airlines"))).toBe(true);
     expect(screen.getByTestId("banner")).toBeInTheDocument();
     expect(screen.getByLabelText(/Step time/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /simulate/i }));
@@ -206,15 +219,15 @@ describe("JSON panes (Rule 24)", () => {
     expect(screen.getByTestId("scenario-prefs-formatted")).toHaveTextContent("Form");
     expect(screen.getByTestId("scenario-prefs-raw")).toHaveTextContent("JSON");
     expect(box.querySelector('[data-hot="true"]')).not.toBeNull();
-    expect(screen.getByTestId("scenario-prefs")).toHaveTextContent("get_account_balance");
+    expect(screen.getByTestId("scenario-prefs")).toHaveTextContent("get_itinerary");
     await userEvent.click(screen.getByTestId("scenario-prefs-raw"));
     expect(box).toHaveAttribute("data-view", "raw");
-    expect(screen.getByTestId("scenario-prefs")).toHaveTextContent('"tool": "get_account_balance"');
+    expect(screen.getByTestId("scenario-prefs")).toHaveTextContent('"tool": "get_itinerary"');
     expect(box.querySelector(".jtok--hot")).not.toBeNull();
     expect(screen.getByTestId("scenario-prefs").style.maxHeight).toBe("");
   });
   it("a hop's JSON-RPC body goes through the pane; the HTTP headers and non-JSON hops stay text", () => {
-    const body = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_wire_transfer","arguments":{"amount":900}}}';
+    const body = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"issue_refund","arguments":{"amount":900}}}';
     const hops = [
       { n: 1, label: "call", request: `POST https://gateway.example/mcp/tool\ncontent-type: application/json\n\n${body}`, response: "traceparent: 00-a-b-01" },
       { n: 2, label: "validate", request: "validateToken(sub=demoUser)", response: "valid: ok" },
