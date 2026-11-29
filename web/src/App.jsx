@@ -18,11 +18,10 @@ export const TABS = [
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
 ];
-// The Real-or-mock modal's lines (it replaced the simulation banner). It never claims "not hosted" before it knows: until /api/info or /api/scenarios
-// answers (or if both fail) it says MOCK with the "not known" line. Hosted is Mock only and has its own Mock line. Real is reserved in this build.
+// The Real-or-mock modal's lines (it replaced the simulation banner). It never claims a mode before it knows: until /api/info answers (or if it fails) it is
+// not shown (mode null). Hosted is Mock only and has its own Mock line. Real is reserved in this build.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
 export const MODE_LINES = {
-  unknown: `Simulated, and possibly the hosted copy: the server has not said yet. A mock delegated token chain, a mock gateway policy and a mock entitlement directory. ${TAIL}`,
   mock: `Simulated: a mock delegated token chain, a mock gateway policy and a mock entitlement directory. ${TAIL}`,
   hosted: `Hosted simulation: a mock delegated token chain, a mock gateway policy and a mock entitlement directory. ${TAIL}`,
   real: "Real is configured, but this build has no live-gateway data path yet: every run is still the mock delegated token chain, mock gateway policy and mock entitlement directory.",
@@ -84,7 +83,7 @@ export default function App() {
   }, [info]);
 
   const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
-  const modeLines = { mock: hosted === true ? MODE_LINES.hosted : hosted === false ? MODE_LINES.mock : MODE_LINES.unknown, real: MODE_LINES.real };
+  const modeLines = { mock: hosted === true ? MODE_LINES.hosted : MODE_LINES.mock, real: MODE_LINES.real };
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <header className="shell-bar">
@@ -136,7 +135,7 @@ export default function App() {
           )}
         </div>
       </main>
-      <ModeModal mode={info?.mode === "real" ? "real" : "mock"} lines={modeLines} storageKey="dl-mode" />
+      <ModeModal mode={info ? (info.mode === "real" ? "real" : "mock") : null} lines={modeLines} storageKey="dl-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/delegation-lab-LAB#readme" />
     </div>
   );

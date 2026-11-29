@@ -21,5 +21,5 @@ export function modeFrom(env = process.env) {
   return m;
 }
 
-// DLB_HOSTED=1 marks the SE build: the banner says HOSTED SIMULATION. It changes wording only, never behaviour.
+// DLB_HOSTED=1 marks the SE build: the modal says "Hosted simulation" (and the banner field of /api/scenarios says HOSTED SIMULATION). It changes wording only, never behaviour.
 export const hostedFrom = (env = process.env) => env.DLB_HOSTED === '1';

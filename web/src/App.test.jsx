@@ -153,6 +153,7 @@ describe("talk track and presenter mode", () => {
     await userEvent.click(screen.getByRole("link", { name: "Talk track" }));
     expect(screen.getByTestId("talk-track")).toHaveTextContent("Everything is simulated.");
     await userEvent.click(screen.getByRole("link", { name: "Delegation & entitlement" }));
+    await userEvent.click(screen.getByTestId("mode-modal-ok")); // the modal owns the keyboard while it is open
     await userEvent.keyboard("p");
     expect(await screen.findByTestId("presenter-say")).toHaveTextContent("The policy decides, not the token.");
     expect(document.querySelector(".app--presenter")).not.toBeNull();
@@ -198,21 +199,20 @@ describe("mode modal on every tab, presenter mode, hosted mode and the unknown s
     expect(screen.getByTestId("mode-modal")).not.toHaveTextContent(MODE_LINES.mock);
     expect(screen.getByTestId("mode-modal")).toBeVisible();
   });
-  it("while nothing has answered, and when both calls fail, the modal says MOCK with the not-known line and stays visible", async () => {
+  it("when /api/info fails (or has not answered) there is no modal: the mode is not known", async () => {
     override.info = async () => json404();
     override.scenarios = async () => json404();
     function json404() { return { ok: false, status: 404, json: async () => ({}) }; }
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(MODE_LINES.unknown));
-    expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
-    expect(MODE_LINES.unknown).toMatch(/server has not said yet/);
-    expect(screen.getByTestId("mode-modal")).toBeVisible();
+    await screen.findByRole("alert");
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
   });
-  it("Real: the modal says MOCK until /api/info answers, then REAL with the line that says no live-gateway data path is wired", async () => {
+  it("Real: no modal until /api/info answers (no MOCK flash), then REAL with the line that says no live-gateway data path is wired", async () => {
     let release; const held = new Promise((r) => { release = r; });
     override.info = async () => { await held; return { ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }; };
     render(<App />);
-    expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
+    await screen.findByText("UC1: consent mints act={agent}");
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
     release();
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
     expect(screen.getByTestId("mode-modal")).toHaveTextContent("REAL");
