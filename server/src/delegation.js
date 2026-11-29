@@ -15,7 +15,7 @@
 export const LIMITS = { clientId: 64, scope: 200, audience: 100, token: 4096, group: 64, tools: 64 };
 
 export const TIERS = {
-  Standard: { maxAmountUsd: 2000, premiumOnlyTools: ['create_wire_transfer', 'withdraw'] },
+  Standard: { maxAmountUsd: 2000, premiumOnlyTools: ['create_wire_transfer', 'withdraw', 'issue_refund'] },
   Premium: { maxAmountUsd: 50000, premiumOnlyTools: [] },
 };
 

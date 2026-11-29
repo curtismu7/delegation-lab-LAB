@@ -82,10 +82,10 @@ describe("a shared link", () => {
   it("Copy link puts the page's address with ?box=<id> on the clipboard, keeping the rest of the address", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    window.history.replaceState(null, "", "/?vertical=retail#diagram");
+    window.history.replaceState(null, "", "/?vertical=airlines#diagram");
     mount(); fireEvent.click(node("agent"));
     await act(async () => { fireEvent.click(screen.getByTestId("dk-passport-copy")); });
     const url = new URL(writeText.mock.calls[0][0]);
-    expect(url.searchParams.get("box")).toBe("agent"); expect(url.searchParams.get("vertical")).toBe("retail"); expect(url.hash).toBe("#diagram");
+    expect(url.searchParams.get("box")).toBe("agent"); expect(url.searchParams.get("vertical")).toBe("airlines"); expect(url.hash).toBe("#diagram");
   });
 });

@@ -3,13 +3,17 @@
 Tier: Demo
 Repo: https://github.com/curtismu7/delegation-lab-LAB
 
-An agent attempts a money movement; a mock authorization policy decides by amount band and agent context — PERMIT below the confirm bar, human consent (HITL) in the confirm band, MFA step-up at the MFA bar, hard DENY above the ceiling — and CIBA requests out-of-band approval on the user's own device for a sensitive agent-initiated action, regardless of amount. This is the standalone mock of the AI-DEMO2 HITL track (UC7 / UC8 / UC22 and the `authorizeObligations` / `hitlCredit` / CIBA services) — same decision contract, no real policy engine or tenant.
+An AI agent at **AirGuard Airlines** (a fictional airline) acts for a passenger who consented once. Consent mints a delegated token (RFC 8693 shape: `sub` is the passenger, `act={agent}` names the actor); the gateway validates the chain (actor allow-list, never an upstream audience); a mock policy then decides by directory group entitlement and tier. This is the standalone mock of the AI-DEMO2 delegation and entitlement contract (UC1 delegated token, UC9 / UC9A group entitlement and the live board, UC21 entitlement tiers): same decision contract, no real policy engine or tenant.
+
+The default story is the airlines pack: the agent reads an itinerary (`get_itinerary`), reads a member profile (`get_member_profile`, group-gated) and issues refunds (`issue_refund`, premium-only, bounded by the tier ceiling). The retail, health and finance packs are still selectable from the vertical picker (or `?vertical=` on `/api/scenarios`); an unknown id falls back to airlines.
 
 Three ideas:
 
-1. **The amount bands.** One policy decides by band: below the confirm bar the call permits, the confirm band requires explicit human consent, at or above the MFA bar it requires device MFA, above the hard ceiling it denies. Verified live in AI-DEMO2: $300 → HITL, $600 → step-up, $2500 → DENY. The bands are admin-editable and read on EVERY request — change them and the same call flips, with no restart.
-2. **Highest gate wins.** DENY > STEP_UP > HITL, and most-specific obligation classification (HITL_CONSENT before HITL) so one policy intent can never gate twice in one engine and pass in another.
-3. **Approvals are receipts, not vibes.** Single-use (consume-on-use, so a replay re-challenges), amount-bound (approving $300 cannot discharge $600), and the MFA credit expires after five minutes. CIBA is triggered by the agent context plus the sensitivity of the action, NOT by amount: a $150 transfer in-browser needs no step-up, but an AGENT moving money gets out-of-band approval on the user's phone — a compromised browser or rogue agent cannot self-approve.
+1. **The group gate.** A user outside the required group is DENIED regardless of the token's scopes. The directory is read on EVERY decision: flip a membership and the very next call moves, with no restart and no re-login (UC9 / UC9A).
+2. **Tiers expand capability.** Positive least privilege: the premium group unlocks the premium-only `issue_refund` tool and raises the amount ceiling (Standard $2000, Premium $50000). Even Premium is bounded: a $60000 refund is denied with `tier_amount_exceeded` (UC21).
+3. **The gateway checks the chain first.** `sub`/`aud`/`exp`, then `act.sub` non-empty, the actor on the allow-list (a rogue agent is refused before the policy is consulted), and `aud` must never name an upstream MCP server.
+
+Honesty note: earlier versions of this README (and the help dialog) described a different story, a money-movement HITL / MFA / CIBA band gate with $300, $600, $150 and $2500 bands. This repo's code never implemented that gate (no `/api/transfer`); the wording was inherited from a sibling lab and has been replaced by what the code does. The only dollar figures here are the UC21 tier ceilings ($2000 and $50000), which are mock values that follow the contract enforced live in AI-DEMO2, not figures checked against a real policy engine here.
 
 Mock + Real (rule 19): Mock is fully offline (mock gate, mock MFA, mock CIBA). Real toggle mechanics follow rule 19: unconfigured, it is disabled with a how-to tooltip and `POST /api/mode` answers 409. In this build Real is RESERVED — the toggle reports a configured `DLB_REAL_*` env, but no live policy-engine data path is wired yet; Mock is the story.
 
@@ -22,7 +26,7 @@ Scaffold copied from hitl-mfa-lab-LAB (fork rule 4 attribution); every surface h
 - `./scripts/run.sh` — host-run on port 7690 (Node >= 26), opens the browser.
 - Docker: `HOST_PORT=7690 docker compose up --build -d` (published on 127.0.0.1 only).
 - Through the shared lab-proxy: `https://local.ping-devops.com:8443/delegation-lab/` (never a raw loopback URL).
-- Tests: `npm ci && npm test` — 66 server + 18 web + 5 packaging tests.
+- Tests: `npm ci && npm test` (server, web and packaging tests).
 
 ## Run from a clone
 
@@ -59,27 +63,26 @@ If the port is taken:
 
 ## Scenarios
 
-1. **HITL: $300 needs human consent** — the agent pauses, a consent modal is surfaced, and only an explicit human approval (a single-use receipt) lets it proceed (UC8).
-2. **MFA: $600 steps up to device MFA** — step-up outranks the consent gate; the demo OTP is 123123, a labelled demo bypass (UC7).
-3. **CIBA: $150, approved out-of-band on the phone** — bc-authorize, the on-page phone panel, the agent polls; amount-independent by design (UC22).
-4. **DENY: $2500 exceeds the hard limit** — DENY outranks every obligation; nothing can clear it (the UC6 band).
-5. **REPLAY: the same approved receipt cannot be used twice** — consume-on-use; the retry re-challenges.
-6. **BOUND: approving $300 does not authorize $600** — the receipt is amount-bound; the $600 call steps up.
+1. **UC1: consent mints act={agent}, the `get_itinerary` read permits** — the chain validates and the entitled read permits, fully attributable.
+2. **ROGUE ACTOR: an unknown agent is refused at the gateway** — act.sub is not on the allow-list; the policy is never consulted.
+3. **UC9: not in the required group, denied regardless of scopes** — a `get_member_profile` call by a user outside the group.
+4. **UC9A: flip the directory entry, the very next call moves** — the identical call denies, then permits after the flip.
+5. **UC21: Standard tier cannot invoke the premium `issue_refund`** — a distinct `tier_tool_not_allowed` reason.
+6. **UC21: promote to Premium, the same call now permits** — adding `premiumTier` expands the tools and raises the ceiling.
+7. **UC21: a $60000 `issue_refund` exceeds even the Premium ceiling** — `tier_amount_exceeded`.
 
 ## Surface
 
-- `GET/POST /api/policy` — read / set this workspace's bands (normalized; a crossing edit falls back to the defaults, never wider).
-- `POST /api/transfer` — the gated tool call; 428 = a human beat is required, 403 = deny, 200 = permitted (the decision, reason, receipt and W3C-traceparent hops are the answer).
-- `POST /api/mfa/challenge`, `POST /api/mfa/verify` — the MFA beat (demo OTP `123123`).
-- `POST /api/ciba/bc-authorize`, `GET /api/ciba/poll/:authReqId`, `POST /api/ciba/respond` — the CIBA beat.
-- `GET /api/scenarios` — the story as data. `GET /api/diagram` — the diagram-studio data. `GET /api/health` — `demo-health/1`.
+- `POST /api/consent` — mint the delegated token (mock). `POST /api/tool` — the gated tool call: 401 = refused at the gateway, 403 = policy DENY, 200 = PERMIT (the decision, reason, tier and W3C-traceparent hops are the answer). Without a `tool` the airline read tool is used.
+- `GET /api/directory`, `POST /api/directory/flip` — the live directory board (per workspace).
+- `GET /api/scenarios` (optional `?vertical=`) — the story as data. `GET /api/diagram` — the diagram-studio data. `GET /api/runs`, `POST /api/reset`, `GET /api/info`, `POST /api/mode` (409 when Real is unconfigured), `GET /api/health` — `demo-health/1`.
 - Workspaces: every visitor carries an `X-Workspace` id; Reset clears only that workspace.
 
 Safety: loopback Host check (+ `LAB_ALLOWED_HOSTS` behind the lab-proxy), same-origin writes, no outbound network, bounded payloads, `nosniff`, read-only container fs, non-root. The demo OTP and every decision value are labelled demo values. See `docs/safety.md` and `docs/talk-track.md` (generated from the same data the UI reads).
 
 ## Postman collection
 
-`postman/delegation-lab.postman_collection.json` drives the story without the UI: directory and scenarios, consent (mints the delegated token and chains it into the gate), the tokenless negative, a permitted tool call (Standard tier ceiling), decision runs and reset. It needs no environment — everything is an in-process labelled simulation.
+`postman/delegation-lab.postman_collection.json` drives the story without the UI: directory and scenarios, consent (mints the delegated token and chains it into the gate), the tokenless negative, a permitted tool call (Standard tier ceiling), decision runs and reset. Its requests name no brand, so the airline default needs no change to the spec; the collection is regenerated from `postman/spec.json` and comes out byte-identical. It needs no environment — everything is an in-process labelled simulation.
 
 ```
 node ../../shared/postman/generator.mjs --spec postman/spec.json            # regenerate (never hand-edit the output)
