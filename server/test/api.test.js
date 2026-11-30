@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rawHttp, withServer } from './helpers.js';
+import { RETIRED } from './retired.js';
 
 test('GET /api/shelf returns the configured SHELF_URL with no web build (trailing slash trimmed), and a POST to it is not 200', async () => {
   await withServer(async (url) => {
@@ -94,14 +95,21 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
   await withServer(async (url) => {
     let j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.equal(j.scenarios.length, 7);
+    assert.match(j.rule.appliesTo, /airguard/, 'a fresh run is the airline');
+    assert.match(j.intro, /AirGuard Airlines/);
+    assert.deepEqual(j.verticals, ['airlines', 'retail', 'health', 'finance']);
+    assert.deepEqual(j.tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund']);
     assert.ok(!/\{\{/.test(JSON.stringify(j)), 'no unfilled token');
     assert.match(j.tokenLabel, /MOCK/);
     assert.ok(j.facts.some((f) => f.id === 'group-gate' && f.status === 'measured'));
     assert.ok(j.tools.length >= 3, 'the tool list ships with the story');
     j = await (await fetch(`${url}/api/scenarios?vertical=finance`)).json();
     assert.match(j.rule.appliesTo, /fabrikam/);
+    j = await (await fetch(`${url}/api/scenarios?vertical=retail`)).json();
+    assert.match(j.rule.appliesTo, /northwind/, 'a saved retail choice keeps working');
+    assert.equal(j.tools[0].name, 'get_account_balance', 'the older packs keep their own tool names');
     j = await (await fetch(`${url}/api/scenarios?vertical=__proto__`)).json();
-    assert.match(j.rule.appliesTo, /northwind/, 'unknown vertical keeps the default');
+    assert.match(j.rule.appliesTo, /airguard/, 'unknown vertical falls back to the airline default');
     fs.writeFileSync(file, JSON.stringify({ cast: { host: 'customhost' } }));
     j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.match(j.rule.appliesTo, /customhost/);
@@ -116,7 +124,7 @@ test('UC1: consent mints act={agent}; the entitled balance read permits with the
     assert.equal(c.token.act.sub, 'demo-agent');
     assert.equal(c.token.aud, 'gateway-api');
     assert.ok(c.token.exp > c.token.iat);
-    const r = await post('/api/tool', { token: c.token, tool: 'get_account_balance' }, 'w1');
+    const r = await post('/api/tool', { token: c.token, tool: 'get_itinerary' }, 'w1');
     assert.equal(r.status, 200);
     const j = await r.json();
     assert.equal(j.decision, 'PERMIT');
@@ -130,7 +138,7 @@ test('ROGUE ACTOR: act.sub outside the allow-list is refused at the gateway, pol
   await withServer(async (url) => {
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
     const c = await (await post('/api/consent', { user: 'demoUser', agent: 'rogue-agent' }, 'w2')).json();
-    const r = await post('/api/tool', { token: c.token, tool: 'get_account_balance' }, 'w2');
+    const r = await post('/api/tool', { token: c.token, tool: 'get_itinerary' }, 'w2');
     assert.equal(r.status, 401);
     const j = await r.json();
     assert.equal(j.decision, 'DENY');
@@ -145,7 +153,7 @@ test('UC9: not in the required group — denied regardless of scopes', async () 
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
     const c = await (await post('/api/consent', { user: 'demoUser' }, 'w3')).json();
     await post('/api/directory/flip', { user: 'demoUser', inGroup: false }, 'w3');
-    const r = await post('/api/tool', { token: c.token, tool: 'get_sensitive_account_details' }, 'w3');
+    const r = await post('/api/tool', { token: c.token, tool: 'get_member_profile' }, 'w3');
     assert.equal(r.status, 403);
     const j = await r.json();
     assert.equal(j.decision, 'DENY');
@@ -159,30 +167,30 @@ test('UC9A: flip the membership, the very next call moves (no re-login, per work
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
     const c = await (await post('/api/consent', { user: 'demoUser' }, 'w4')).json();
     await post('/api/directory/flip', { user: 'demoUser', inGroup: false }, 'w4');
-    assert.equal((await post('/api/tool', { token: c.token, tool: 'get_sensitive_account_details' }, 'w4')).status, 403);
+    assert.equal((await post('/api/tool', { token: c.token, tool: 'get_member_profile' }, 'w4')).status, 403);
     await post('/api/directory/flip', { user: 'demoUser', inGroup: true }, 'w4');
-    assert.equal((await post('/api/tool', { token: c.token, tool: 'get_sensitive_account_details' }, 'w4')).status, 200);
+    assert.equal((await post('/api/tool', { token: c.token, tool: 'get_member_profile' }, 'w4')).status, 200);
     // another workspace is untouched by the flips
     const c2 = await (await post('/api/consent', { user: 'demoUser' }, 'w5')).json();
-    assert.equal((await post('/api/tool', { token: c2.token, tool: 'get_sensitive_account_details' }, 'w5')).status, 200, 'w5 never flipped');
+    assert.equal((await post('/api/tool', { token: c2.token, tool: 'get_member_profile' }, 'w5')).status, 200, 'w5 never flipped');
   });
 });
 
-test('UC21: Standard cannot invoke the premium wire; promotion is instant; the ceiling still bounds Premium', async () => {
+test('UC21: Standard cannot invoke the premium refund; promotion is instant; the ceiling still bounds Premium', async () => {
   await withServer(async (url) => {
     const post = (p, body, ws) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': ws }, body: JSON.stringify(body) });
     const c = await (await post('/api/consent', { user: 'premiumUser' }, 'w6')).json();
     // Standard (in privileged, not premium): the wire tool itself is denied
-    let j = await (await post('/api/tool', { token: c.token, tool: 'create_wire_transfer', amount: 1500 }, 'w6')).json();
+    let j = await (await post('/api/tool', { token: c.token, tool: 'issue_refund', amount: 1500 }, 'w6')).json();
     assert.equal(j.decision, 'DENY');
     assert.equal(j.code, 'tier_tool_not_allowed');
     // promote: the same call now permits
     await post('/api/directory/flip', { user: 'premiumUser', inGroup: true, premium: true }, 'w6');
-    j = await (await post('/api/tool', { token: c.token, tool: 'create_wire_transfer', amount: 1500 }, 'w6')).json();
+    j = await (await post('/api/tool', { token: c.token, tool: 'issue_refund', amount: 1500 }, 'w6')).json();
     assert.equal(j.decision, 'PERMIT');
     assert.equal(j.tier, 'Premium');
     // the Premium ceiling still bounds: $60000 exceeds $50000
-    j = await (await post('/api/tool', { token: c.token, tool: 'create_wire_transfer', amount: 60000 }, 'w6')).json();
+    j = await (await post('/api/tool', { token: c.token, tool: 'issue_refund', amount: 60000 }, 'w6')).json();
     assert.equal(j.decision, 'DENY');
     assert.equal(j.code, 'tier_amount_exceeded');
     assert.match(j.reason, /\$50000/);
@@ -195,18 +203,18 @@ test('gateway rejections stop before the policy; hops differ by stage', async ()
     // expired token
     const c = await (await post('/api/consent', { user: 'demoUser' }, 'w7')).json();
     const expired = { ...c.token, exp: Math.floor(Date.now() / 1000) - 10 };
-    let j = await (await post('/api/tool', { token: expired, tool: 'get_account_balance' }, 'w7')).json();
+    let j = await (await post('/api/tool', { token: expired, tool: 'get_itinerary' }, 'w7')).json();
     assert.equal(j.stage, 'gateway');
     assert.equal(j.code, 'token_expired');
     assert.ok(j.hops.length === 3, 'gateway rejection: 3 hops, not 5');
     // upstream audience
-    j = await (await post('/api/tool', { token: { ...c.token, aud: 'mcp-weather.internal' }, tool: 'get_account_balance' }, 'w7')).json();
+    j = await (await post('/api/tool', { token: { ...c.token, aud: 'mcp-weather.internal' }, tool: 'get_itinerary' }, 'w7')).json();
     assert.equal(j.code, 'upstream_audience');
     // malformed act
-    j = await (await post('/api/tool', { token: { ...c.token, act: { sub: '' } }, tool: 'get_account_balance' }, 'w7')).json();
+    j = await (await post('/api/tool', { token: { ...c.token, act: { sub: '' } }, tool: 'get_itinerary' }, 'w7')).json();
     assert.equal(j.code, 'invalid_act');
     // missing sub
-    j = await (await post('/api/tool', { token: { ...c.token, sub: '' }, tool: 'get_account_balance' }, 'w7')).json();
+    j = await (await post('/api/tool', { token: { ...c.token, sub: '' }, tool: 'get_itinerary' }, 'w7')).json();
     assert.equal(j.code, 'missing_sub');
     // no token at all
     assert.equal((await post('/api/tool', { tool: 'x' }, 'w7')).status, 400);
@@ -247,5 +255,18 @@ test('rule 19: POST /api/mode switches (mock) and answers 409 when Real is not c
     assert.equal((await conflict.json()).error, 'real_not_configured');
     assert.equal((await post({ source: 'banana' })).status, 400);
     assert.equal((await post({})).status, 400);
+  });
+});
+
+test('a fresh airline run says AirGuard Airlines everywhere and names no other brand, even on a tool call with no tool named', async () => {
+  await withServer(async (url) => {
+    const post = (p, body) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': 'air1' }, body: JSON.stringify(body) });
+    const c = await (await post('/api/consent', {})).json();
+    const r = await (await post('/api/tool', { token: c.token })).json();
+    assert.equal(r.tool, 'get_itinerary', 'the default tool is the airline read');
+    const text = JSON.stringify([await (await fetch(`${url}/api/scenarios`)).json(), await (await fetch(`${url}/api/diagram`)).json(), r]);
+    assert.match(text, /AirGuard Airlines/);
+    assert.match(text, /gateway\.airguard\.example/);
+    for (const old of RETIRED) assert.ok(!text.toLowerCase().includes(old.toLowerCase()), `retired name in the airline run: ${old}`);
   });
 });

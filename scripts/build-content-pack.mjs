@@ -28,7 +28,7 @@ export function buildPack() {
     ],
     cards: [
       ...story.scenarios.map((sc, i) => ({ id: `try-${sc.id}`, label: `Scenario ${i + 1}: ${sc.title}`, description: sc.lesson, group: 'try-it', action: { type: 'route', href: `/#scenario-${sc.id}` }, terms: terms[sc.id], story: sid(i + 1) })),
-      { id: 'concept-editor', label: 'Reconfigure the policy live', description: 'Change the amount bands live; the SAME call flips on the next run — a crossing edit falls back to the defaults, never wider.', group: 'concept', action: { type: 'route', href: '/#policy' } },
+      { id: 'concept-editor', label: 'Flip the directory live', description: 'Flip a directory entry; the SAME call moves on the next run — the policy reads the directory on every decision, not the token.', group: 'concept', action: { type: 'route', href: '/#gate' } },
       { id: 'ref-doctor', label: 'Doctor and health', description: 'Preflight checks and the demo-health/1 endpoint.', group: 'setup', action: { type: 'route', href: '/api/health' } },
     ],
     stories: story.scenarios.map((sc, i) => ({ id: sid(i + 1), title: sc.title, say: sc.lesson })),

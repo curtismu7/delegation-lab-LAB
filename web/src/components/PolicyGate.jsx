@@ -55,7 +55,7 @@ export function Verdict({ run }) {
 }
 
 /** The agent call: consent once, then run the gated tool. The delegated token is minted on demand. */
-function AgentCall({ tools, onResult, user }) {
+function AgentCall({ tools, onResult, user, vertical }) {
   const [tool, setTool] = useState(tools[0].name);
   const [amount, setAmount] = useState("");
   const [agent, setAgent] = useState(DEMO_AGENT);
@@ -66,7 +66,7 @@ function AgentCall({ tools, onResult, user }) {
     if (!c.ok) { setFail("Could not mint the delegated token."); return; }
     const payload = { token: c.body.token, tool };
     if (amount !== "") payload.amount = Number(amount);
-    const res = await runTool(payload).catch(() => ({ ok: false, status: 0, body: {} }));
+    const res = await runTool(payload, vertical).catch(() => ({ ok: false, status: 0, body: {} }));
     if (res.body.decision) onResult(res.body);
     else setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`);
   };
@@ -126,7 +126,7 @@ function DirectoryBoard({ onChanged }) {
   );
 }
 
-export default function PolicyGate({ story, resetSignal, requestedId, onSelect, onRun = null }) {
+export default function PolicyGate({ story, resetSignal, requestedId, onSelect, onRun = null, vertical }) {
   const known = (v) => story.scenarios.some((s) => s.id === v);
   const [id, setId] = useState(known(requestedId) ? requestedId : story.scenarios[0].id);
   useEffect(() => { if (known(requestedId)) setId(requestedId); }, [requestedId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -152,10 +152,10 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
     if (!c.ok) { setFail("Could not mint the delegated token."); return; }
     const payload = { token: c.body.token, tool: sc.tool };
     if (sc.amount != null) payload.amount = sc.amount;
-    const res = await runTool(payload).catch(() => ({ ok: false, status: 0, body: {} }));
+    const res = await runTool(payload, vertical).catch(() => ({ ok: false, status: 0, body: {} }));
     if (drop()) return;
     if (res.body.decision) { setRun(res.body); onRun?.(res.body); } else { setRun(null); onRun?.(null); setFail(`Could not evaluate (${res.body.detail || res.body.error || res.status}).`); }
-  }, [story, onRun]);
+  }, [story, onRun, vertical]);
 
   useEffect(() => { setRun(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { runScenario(id); }, [id, resetSignal, runScenario]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,7 +176,7 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
         {run && <Hops hops={run.hops} traceId={run.traceId} />}
       </section>
       <div className="duo">
-        <AgentCall tools={story.tools} onResult={(r) => { setRun(r); onRun?.(r); }} user="demoUser" />
+        <AgentCall tools={story.tools} onResult={(r) => { setRun(r); onRun?.(r); }} user="demoUser" vertical={vertical} />
         <DirectoryBoard onChanged={() => {}} />
       </div>
       <section className="panel" aria-labelledby="scen-h">

@@ -6,8 +6,8 @@
 export const BANNER = 'SIMULATED: a mock delegated token chain, a mock gateway policy and a mock entitlement directory. Nothing here calls a real identity provider, policy engine or tenant.';
 export const HOSTED_BANNER = 'HOSTED SIMULATION: a mock delegated token chain, a mock gateway policy and a mock entitlement directory. Nothing here calls a real identity provider, policy engine or tenant.';
 
-export const TITLE = "Delegation & entitlement: {{castBrand}}'s agent acts for a consenting human";
-export const INTRO = 'The user consents once; token exchange mints a delegated token with act={agent}. The gateway validates the chain (actor allow-list, never an upstream audience), then the policy decides by group entitlement and tier — the directory is read on EVERY decision, so flipping a directory entry moves the very next call.';
+export const TITLE = "Delegation & entitlement at {{castBrand}}: an agent acts for a consenting human";
+export const INTRO = 'At {{castBrand}} the user consents once; token exchange mints a delegated token with act={agent}. The gateway validates the chain (actor allow-list, never an upstream audience), then the policy decides by group entitlement and tier — the directory is read on EVERY decision, so flipping a directory entry moves the very next call.';
 
 // status: measured = seen live in AI-DEMO2; inferred = our reading; UNVERIFIED = not confirmed.
 export const FACTS = [
@@ -28,23 +28,23 @@ export const RULE = {
 };
 
 export const TOOLS = [
-  { name: 'get_account_balance', tier: 'read', lesson: 'The consent-only read: permitted for any entitled user.' },
-  { name: 'get_sensitive_account_details', tier: 'read-sensitive', lesson: 'The group-gated sensitive read: DENY when the user is not in the required group.' },
-  { name: 'create_wire_transfer', tier: 'premium-write', lesson: 'The premium-only wire: Standard tier is denied the tool itself; Premium has a $50000 ceiling.' },
+  { name: '{{castReadTool}}', tier: 'read', lesson: 'The consent-only read: permitted for any entitled user.' },
+  { name: '{{castSensitiveTool}}', tier: 'read-sensitive', lesson: 'The group-gated sensitive read: DENY when the user is not in the required group.' },
+  { name: '{{castWriteTool}}', tier: 'premium-write', lesson: 'The premium-only {{castWriteTool}}: Standard tier is denied the tool itself; Premium has a $50000 ceiling.' },
 ];
 
 export const SCENARIOS = [
   {
     id: 'consent-delegation',
-    title: 'UC1: consent mints act={agent}, the balance read permits',
-    user: 'demoUser', groups: { demoUser: ['privileged'] }, tool: 'get_account_balance', amount: null,
+    title: 'UC1: consent mints act={agent}, the {{castReadTool}} read permits',
+    user: 'demoUser', groups: { demoUser: ['privileged'] }, tool: '{{castReadTool}}', amount: null,
     expected: 'PERMIT',
     lesson: 'The user consented; the delegated token carries sub=user, act={agent}. The chain validates and the entitled read permits — fully attributable.',
   },
   {
     id: 'actor-allowlist',
     title: 'ROGUE ACTOR: an unknown agent is refused at the gateway',
-    user: 'demoUser', groups: { demoUser: ['privileged'] }, tool: 'get_account_balance', amount: null,
+    user: 'demoUser', groups: { demoUser: ['privileged'] }, tool: '{{castReadTool}}', amount: null,
     actor: 'rogue-agent', authorizedActors: ['demo-agent'],
     expected: 'DENY',
     lesson: 'The actor allow-list: act.sub must name a registered agent. An unauthorized actor is refused before the policy is even consulted (the app fixed this check being dead code).',
@@ -52,42 +52,42 @@ export const SCENARIOS = [
   {
     id: 'group-entitlement',
     title: 'UC9: not in the required group — denied regardless of scopes',
-    user: 'demoUser', groups: { demoUser: [] }, tool: 'get_sensitive_account_details', amount: null,
+    user: 'demoUser', groups: { demoUser: [] }, tool: '{{castSensitiveTool}}', amount: null,
     expected: 'DENY',
     lesson: 'The group gate fires first: a user outside the required group is denied no matter what the token carries. The directory groups are read on every decision.',
   },
   {
     id: 'live-flip',
     title: 'UC9A: flip the directory entry, the very next call moves',
-    user: 'demoUser', groups: { demoUser: [] }, flipTo: ['privileged'], tool: 'get_sensitive_account_details', amount: null,
+    user: 'demoUser', groups: { demoUser: [] }, flipTo: ['privileged'], tool: '{{castSensitiveTool}}', amount: null,
     expected: 'PERMIT',
     lesson: 'Live directory: the first call denies; flip the directory entry; the identical call now permits — no code change, no cache, no re-login.',
   },
   {
     id: 'tier-tool',
-    title: 'UC21: Standard tier cannot invoke the premium wire',
-    user: 'premiumUser', groups: { premiumUser: ['privileged'] }, tool: 'create_wire_transfer', amount: 1500,
+    title: 'UC21: Standard tier cannot invoke the premium {{castWriteTool}}',
+    user: 'premiumUser', groups: { premiumUser: ['privileged'] }, tool: '{{castWriteTool}}', amount: 1500,
     expected: 'DENY',
     lesson: 'Positive least privilege: the premium-only tool is denied for a non-Premium user with a distinct reason — the agent of a Standard user is not even offered it.',
   },
   {
     id: 'tier-promote',
     title: 'UC21: promote to Premium — the same call now permits',
-    user: 'premiumUser', groups: { premiumUser: ['privileged'] }, flipTo: ['privileged', 'premiumTier'], tool: 'create_wire_transfer', amount: 1500,
+    user: 'premiumUser', groups: { premiumUser: ['privileged'] }, flipTo: ['privileged', 'premiumTier'], tool: '{{castWriteTool}}', amount: 1500,
     expected: 'PERMIT',
     lesson: 'Directory-driven tiers: adding the premiumTier group instantly expands the tool set and raises the ceiling to $50000. Policy-driven, not hard-coded.',
   },
   {
     id: 'tier-ceiling',
-    title: 'UC21: $60000 exceeds even the Premium ceiling',
-    user: 'premiumUser', groups: { premiumUser: ['privileged', 'premiumTier'] }, tool: 'create_wire_transfer', amount: 60000,
+    title: 'UC21: a $60000 {{castWriteTool}} exceeds even the Premium ceiling',
+    user: 'premiumUser', groups: { premiumUser: ['privileged', 'premiumTier'] }, tool: '{{castWriteTool}}', amount: 60000,
     expected: 'DENY',
     lesson: 'The tier ceiling applies to Premium too: $60000 exceeds $50000 and is denied with tier_amount_exceeded — capability expanded, still bounded.',
   },
 ];
 
 export const TALK_TRACK = [
-  { id: 'say-first', title: 'Say first', say: 'Everything here is simulated: the token chain, the directory and the tiers are mock, mirroring what we ran live in AI-DEMO2.' },
+  { id: 'say-first', title: 'Say first', say: 'Everything here is simulated for {{castBrand}}: the token chain, the directory and the tiers are mock, mirroring what we ran live in AI-DEMO2.' },
   { id: 'consent', title: 'Consent to act', say: 'One consent mints a delegated token: sub is the user, act={agent} names the actor. Every action traces to a real human — chain of custody for audit.' },
   { id: 'gateway', title: 'The gateway validates', say: 'sub/aud/exp, then the act chain: non-empty act.sub, the actor on the allow-list, never an upstream MCP audience. The app fixed this check being dead code — the allow-list now bites.' },
   { id: 'group', title: 'The group gate', say: 'A user outside the required group is denied regardless of scopes. Membership is read on every decision: flip it and the next call moves. The policy decides, not the token.' },

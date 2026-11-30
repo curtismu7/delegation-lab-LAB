@@ -11,7 +11,7 @@ import { VERTICALS } from "../../server/src/cast.js";
 
 const calls = [];
 vi.mock("./api", () => ({
-  getJson: vi.fn(async (url) => { calls.push(url); return url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : { banner: "SIMULATED", intro: "i", verticals: ["retail", "health", "finance"], scenarios: [], talkTrack: [] }; }),
+  getJson: vi.fn(async (url) => { calls.push(url); return url.startsWith("/api/info") ? { mode: "mock", realAvailable: false, hosted: false } : { banner: "SIMULATED", intro: "i", verticals: ["airlines", "retail", "health", "finance"], scenarios: [], talkTrack: [] }; }),
   resetWorkspace: vi.fn(), setMode: vi.fn(),
 }));
 vi.mock("./components/PolicyGate", () => ({ default: ({ requestedId }) => <p data-testid="pg">{String(requestedId)}</p> }));
@@ -38,7 +38,7 @@ describe("hand-off from Customer Agent LAB", () => {
       expect(ids).toContain(s);
       expect(SCENARIOS.find((x) => x.id === s).title.startsWith(`${uc}:`)).toBe(true);
     }
-    for (const v of ["banking", "healthcare", "retail"]) expect(Object.keys(VERTICALS)).toContain(verticalFor({ vertical: v }));
+    for (const v of ["banking", "healthcare", "retail", "airlines"]) expect(Object.keys(VERTICALS)).toContain(verticalFor({ vertical: v }));
     expect(scenarioFor({ uc: "UC47" })).toBeNull();
     expect(scenarioFor({ uc: "toString" })).toBeNull();
     expect(verticalFor({ vertical: "constructor" })).toBeNull();
@@ -62,7 +62,7 @@ describe("hand-off from Customer Agent LAB", () => {
     render(<App />);
     expect(screen.getByRole("note", NOTE)).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));
-    expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("retail"))).toBe(true);
+    expect(calls.filter((u) => u.startsWith("/api/scenarios")).every((u) => u.endsWith("airlines"))).toBe(true);
   });
 
   it("no from, an unknown from or a bad id: no strip, no button, defaults", async () => {

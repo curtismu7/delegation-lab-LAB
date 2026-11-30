@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CAST, VERTICALS, fill, unfilled } from '../src/cast.js';
+import { DEFAULT_CAST, DEFAULT_VERTICAL, VERTICALS, fill, unfilled, verticalFrom, loadCast } from '../src/cast.js';
+import { RETIRED } from './retired.js';
 import { rawStory, buildStory } from '../src/story.js';
-import { rawDiagram } from '../src/diagramData.js';
+import { rawDiagram, buildDiagram } from '../src/diagramData.js';
 import {
   TIERS, actChainDepth, createDirectory, evaluatePolicy, mintDelegatedToken, validateToken,
   REQUIRED_GROUP, PREMIUM_GROUP, DelegationInputError,
@@ -13,7 +14,7 @@ const all = () => JSON.stringify([rawStory(), rawDiagram()]);
 
 test('every {{token}} in the story and diagram data is defined by every vertical (fails on an undefined token)', () => {
   for (const [name, cast] of Object.entries(VERTICALS)) assert.deepEqual(unfilled(all(), cast), [], name);
-  assert.equal(Object.keys(VERTICALS).length, 3);
+  assert.deepEqual(Object.keys(VERTICALS).sort(), ['airlines', 'finance', 'health', 'retail']);
 });
 
 test('the check itself catches an undefined token and leaves it visible', () => {
@@ -177,4 +178,34 @@ test('hostile input is bounded and inert everywhere', () => {
   const d = evaluatePolicy({ groups: ['__proto__'], tool: 'x', amount: '  1500  ' });
   assert.equal(d.decision, 'DENY');
   assert.equal(evaluatePolicy({ groups: [REQUIRED_GROUP], tool: 'x', amount: '1500' }).decision, 'PERMIT', 'numeric strings accepted');
+});
+
+test('the default vertical is airlines: a fresh cast is AirGuard Airlines, and an unknown or hostile id falls back to it', () => {
+  assert.equal(DEFAULT_VERTICAL, 'airlines');
+  assert.equal(DEFAULT_CAST.castBrand, 'AirGuard Airlines');
+  assert.equal(DEFAULT_CAST.castHost, 'airguard');
+  for (const id of [undefined, '', 'nope', '__proto__', 'constructor']) assert.equal(verticalFrom(id), 'airlines', String(id));
+  assert.equal(loadCast(null).castBrand, 'AirGuard Airlines');
+  assert.equal(loadCast(null, 'finance').castBrand, 'Fabrikam Bank');
+});
+
+test('each older pack still renders its own brand and tool names (a saved retail / health / finance choice keeps working)', () => {
+  for (const [id, brand] of [['retail', 'Northwind Retail'], ['health', 'Contoso Health'], ['finance', 'Fabrikam Bank']]) {
+    const s = buildStory(VERTICALS[id]);
+    assert.ok(s.intro.includes(brand), id);
+    assert.deepEqual(s.tools.map((t) => t.name), ['get_account_balance', 'get_sensitive_account_details', 'create_wire_transfer'], id);
+  }
+});
+
+test('the airline run names no retired brand or bank-story word: story, diagram, talk track, tools', () => {
+  const text = JSON.stringify([buildStory(DEFAULT_CAST), buildDiagram(DEFAULT_CAST)]);
+  assert.ok(text.includes('AirGuard Airlines'));
+  for (const old of RETIRED) assert.ok(!text.toLowerCase().includes(old.toLowerCase()), old);
+  assert.deepEqual(buildStory(DEFAULT_CAST).tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund']);
+});
+
+test('the airline refund is premium-only and bounded like the other write tools', () => {
+  assert.equal(evaluatePolicy({ groups: [REQUIRED_GROUP], tool: 'issue_refund', amount: 1500 }).code, 'tier_tool_not_allowed');
+  assert.equal(evaluatePolicy({ groups: [REQUIRED_GROUP, PREMIUM_GROUP], tool: 'issue_refund', amount: 1500 }).decision, 'PERMIT');
+  assert.equal(evaluatePolicy({ groups: [REQUIRED_GROUP, PREMIUM_GROUP], tool: 'issue_refund', amount: 60000 }).code, 'tier_amount_exceeded');
 });

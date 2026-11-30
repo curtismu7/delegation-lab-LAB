@@ -26,7 +26,9 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
   add('port-range', problem ? 'fail' : 'pass', problem || `${port} is inside ${PORT_MIN}-${PORT_MAX} and not reserved`);
 
   const raw = rawStory();
-  const wrong = raw.scenarios.filter((sc) => {
+  // The scenarios are checked with the cast filled in: their tool names are {{tokens}} in the raw data.
+  const scenarios = buildStory(cast).scenarios;
+  const wrong = scenarios.filter((sc) => {
     const dir = createDirectory({});
     const groups = sc.groups || {};
     for (const [u, g] of Object.entries(groups)) dir.setMembership(u, { inGroup: g.includes('privileged'), premium: g.includes('premiumTier') });
@@ -36,7 +38,7 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
     if (!gate.valid) return 'DENY' !== sc.expected;
     return evaluatePolicy({ groups: dir.groupsOf(sc.user), tool: sc.tool, amount: sc.amount }).decision !== sc.expected;
   }).map((sc) => sc.id);
-  add('scenarios', raw.scenarios.length >= 5 && !wrong.length ? 'pass' : 'fail', wrong.length ? `scenarios that do not give their expected decision: ${wrong.join(', ')}` : `${raw.scenarios.length} scenarios each give their expected decision`);
+  add('scenarios', scenarios.length >= 5 && !wrong.length ? 'pass' : 'fail', wrong.length ? `scenarios that do not give their expected decision: ${wrong.join(', ')}` : `${scenarios.length} scenarios each give their expected decision`);
   const facts = raw.facts.filter((f) => !['measured', 'inferred', 'UNVERIFIED'].includes(f.status));
   add('facts-labelled', facts.length ? 'fail' : 'pass', facts.length ? 'a fact has no status label' : 'every fact is labelled measured, inferred or UNVERIFIED');
   const text = JSON.stringify([raw]);
