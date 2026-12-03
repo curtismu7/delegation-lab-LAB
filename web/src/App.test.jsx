@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { MODE_LINES } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
@@ -113,6 +113,11 @@ describe("shell", () => {
     expect(within(sheet).getByRole("button", { name: "Postman" })).toBeInTheDocument();
     expect(within(sheet).getByRole("group", { name: "Mode" })).toBeInTheDocument();
     expect(document.querySelector(".help-body h2")).toBeNull();
+    await userEvent.click(within(sheet).getByRole("link", { name: "Diagram", exact: true }));
+    await act(async () => { window.location.hash = "diagram"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    await waitFor(() => expect(screen.getByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument());
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(screen.getByTestId("view-menu"));
     const view = screen.getByTestId("view-pop");
     await userEvent.click(within(view).getByTestId("view-theme-dark"));

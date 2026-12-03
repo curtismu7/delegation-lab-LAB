@@ -104,17 +104,17 @@ export default function App() {
   const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
   const modeLines = { mock: hosted === true ? MODE_LINES.hosted : MODE_LINES.mock, real: MODE_LINES.real };
   const compactMode = (next) => { if (next === "real" && info?.realAvailable === false) { setResetMsg(info?.realReason || "Real is not configured. Mock keeps working."); return; } switchMode(next); };
-  const closeMenuOnTab = (e) => { if (e.target.closest(".sheet .sheet__nav a")) document.querySelector('[data-testid="menu-button"]')?.click(); };
-  const navigation = <nav className="shell-bar__nav sheet__nav" aria-label="Lab sections">{TABS.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}>{t.label}</a>)}</nav>;
+  const navigation = <nav className="shell-bar__nav sheet__nav" aria-label="Lab sections">{TABS.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined} onClick={() => select(t.id)}>{t.label}</a>)}</nav>;
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
-      <header className="shell-bar" onClick={closeMenuOnTab}>
+      <header className="shell-bar">
         <span className="shell-brand">
           <span className="shell-logo" aria-hidden="true">DL</span>
           <span className="shell-brand__text"><h1>Delegation Lab</h1></span>
           <span hidden data-testid="mode-badge">{info && info.mode === "real" ? "Real" : "Mock"}</span>
         </span>
         <TopMenu
+          key={tab}
           postman={{ repo: "curtismu7/delegation-lab-LAB", slug: "delegation-lab" }}
           mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: "Real is owner-run and RESERVED in this build: the toggle reports it, the live-gateway data path is not wired yet." }}
           vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["airlines"] }}
