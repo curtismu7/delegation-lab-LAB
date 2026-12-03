@@ -5,8 +5,8 @@ import "./standalone-ui.css";
 import "./components/JsonPane.css";
 import "./components/VerifyMark.css";
 import "./top-menu/top-menu.css";
-import "./tokens.css";
-import "./components/JsonPane.css";
 import "./app.css";
+import "./th-bridge.css";
+import "./components/JsonPane.css";
 
 createRoot(document.getElementById("root")).render(<App />);

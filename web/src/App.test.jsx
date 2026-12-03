@@ -46,7 +46,8 @@ function mockFetch() {
     calls.push({ url, opts });
     const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
     if (url.startsWith("/api/scenarios")) return override.scenarios ? override.scenarios() : json(STORY);
-    if (url === "/api/info") return override.info ? override.info() : json({ mode: "mock", simulated: true, hosted: false });
+    if (url === "/api/info") return override.info ? override.info() : json({ mode: "mock", simulated: true, hosted: false, version: "test-version" });
+    if (url === "/api/shelf") return json({ shelfUrl: "https://shelf.example" });
     if (url.startsWith("/api/diagram")) return json(DIAGRAM);
     if (url === "/api/directory") return json({ groups: memberships, demoAgent: "demo-agent", workspace: "t" });
     if (url === "/api/directory/flip") {
@@ -86,7 +87,7 @@ describe("shell", () => {
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/^MOCKSimulated: a mock delegated token chain/);
     expect(screen.queryByTestId("banner")).toBeNull();
     expect(document.querySelector(".banner")).toBeNull();
-    expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
     const ev = calls.find((c) => c.url.startsWith("/api/tool"));
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
   });
@@ -94,6 +95,49 @@ describe("shell", () => {
     await ready();
     await userEvent.click(screen.getByTestId("reset"));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/reset" && c.opts.method === "POST")).toBe(true));
+  });
+  it("final UI keeps every destination and tool reachable, including in the compact sheet", async () => {
+    await ready();
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
+    const menu = screen.getByTestId("top-menu");
+    for (const name of ["Delegation & entitlement", "Diagram", "Talk track"]) expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
+    await screen.findByTestId("shelf-link");
+    for (const id of ["mode-seg", "vertical-select", "presenter", "talk-track-toggle", "shelf-link", "help-link", "view-menu", "version", "postman-download", "reset"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shelf", exact: true })).toHaveAttribute("href", "https://shelf.example");
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    const sheet = screen.getByTestId("menu-sheet");
+    for (const name of ["Delegation & entitlement", "Diagram", "Present", "Shelf", "Help", "Reset"]) expect(within(sheet).getByText(name, { exact: true })).toBeInTheDocument();
+    expect(within(sheet).getAllByText("Talk track", { exact: true })).toHaveLength(2); // destination and tool
+    expect(within(sheet).getByLabelText("Vertical")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Postman" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("group", { name: "Mode" })).toBeInTheDocument();
+    expect(document.querySelector(".help-body h2")).toBeNull();
+    await userEvent.click(screen.getByTestId("view-menu"));
+    const view = screen.getByTestId("view-pop");
+    await userEvent.click(within(view).getByTestId("view-theme-dark"));
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    await userEvent.click(within(view).getByTestId("view-font-L"));
+    expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
+    expect(document.querySelector(".help-body h2")).toBeNull();
+  });
+  it("View selection persists and blocked storage retains the current selection", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("view-menu"));
+    await userEvent.click(screen.getByTestId("view-theme-light"));
+    await userEvent.click(screen.getByTestId("view-font-S"));
+    expect(localStorage.getItem("dl.theme")).toBe("light");
+    expect(localStorage.getItem("dl.font")).toBe("S");
+    const own = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", { configurable: true, value: { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } } });
+    try {
+      await userEvent.click(screen.getByTestId("view-font-M"));
+      await userEvent.click(screen.getByTestId("view-theme-dark"));
+      expect(screen.getByTestId("view-font-M")).toHaveAttribute("aria-pressed", "true");
+      expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+      expect(document.documentElement.style.getPropertyValue("--fs")).toBe("16px");
+    } finally { if (own) Object.defineProperty(window, "localStorage", own); }
   });
 });
 
@@ -175,7 +219,7 @@ describe("talk track and presenter mode", () => {
   });
   it("the hosted build says Hosted simulation in the MOCK modal", async () => {
     STORY.hosted = true;
-    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/^MOCKHosted simulation:/)); expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock"); expect(screen.getByTestId("mode-select")).toHaveValue("mock"); }
+    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/^MOCKHosted simulation:/)); expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock"); expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true"); }
     finally { STORY.hosted = false; }
   });
 });
