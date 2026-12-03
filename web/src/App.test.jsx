@@ -148,6 +148,28 @@ describe("shell", () => {
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
     expect(screen.getByTestId("menu-button")).toHaveFocus();
   });
+  it.each([
+    { tool: "Help", dialog: "help-dialog" },
+    { tool: "test-version", dialog: "release-notes" },
+  ])("keeps focus inside the compact $tool dialog after the next animation frame", async ({ tool, dialog }) => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("button", { name: tool, exact: true }));
+    const opened = screen.getByTestId(dialog);
+    expect(opened.contains(document.activeElement)).toBe(true);
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(opened.contains(document.activeElement)).toBe(true);
+    expect(screen.getByTestId("menu-button")).not.toHaveFocus();
+  });
+  it("returns compact focus to Menu after Reset instead", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("button", { name: "Reset", exact: true }));
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+  });
   it("keeps the toolbar inert and indeterminate while the mode is loading", async () => {
     override.info = () => new Promise(() => {});
     const { container } = render(<App />);

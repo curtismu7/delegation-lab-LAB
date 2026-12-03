@@ -16,7 +16,7 @@ Bring Delegation Lab's existing consent, entitlement and tier-policy teaching ap
 - Unconfigured Real remains unavailable and its attempt returns 409 without changing the Mock workspace.
 - Rogue actors fail at the gateway; absent group membership and Standard-tier premium writes fail at policy with unchanged reasons and stages.
 - A live directory flip affects the next request without re-login; Reset restores only the caller's workspace.
-- Failed API/diagram loads report errors without losing navigation; compact navigation does not obscure or remove tools or destinations; the first-use modal traps keyboard input until dismissed. A pending `/api/info` keeps the approved inert shell until it resolves, but a failed request leaves all navigation and tools usable while both Mode buttons stay indeterminate and inert. Prove this failure case failing-first before repair.
+- Failed API/diagram loads report errors without losing navigation; compact navigation does not obscure or remove tools or destinations; the first-use modal traps keyboard input until dismissed. Compact Help/version dialogs retain focus after deferred sheet cleanup, while ordinary Reset/navigation restore Menu focus. A pending `/api/info` keeps the approved inert shell until it resolves, but a failed request leaves all navigation and tools usable while both Mode buttons stay indeterminate and inert. Prove these failure cases failing-first before repair.
 
 ## Out of scope
 Tenant/Real operations, a new live gateway, new business vertical, Agent-run view, Story mode, recording, Docker/container or k8s edits, dependency upgrades, shared-source edits, submodule pins and unrelated WIP. No merge without separate owner authorization.

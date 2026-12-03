@@ -25,12 +25,15 @@ export default function CompactTopMenu({ modeUnknown = false, modeUnavailable = 
     const outside = (event) => { if (sheet() && !root.current?.contains(event.target)) dismiss(); };
     const restoreAfterAction = () => {
       const active = document.activeElement;
-      if (sheet()?.contains(active) && active?.matches(".sheet__tools button")) requestAnimationFrame(() => menu()?.focus());
+      if (sheet()?.contains(active) && active?.matches(".sheet__tools button")) requestAnimationFrame(() => {
+        if (!document.querySelector('[role="dialog"], .rn-backdrop')) menu()?.focus();
+      });
     };
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("click", restoreAfterAction);
-    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", outside, true); document.removeEventListener("click", restoreAfterAction); };
+    // Capture before React closes the sheet and the browser drops focus from its removed button.
+    document.addEventListener("click", restoreAfterAction, true);
+    return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", outside, true); document.removeEventListener("click", restoreAfterAction, true); };
   }, []);
   return <span ref={root} className="compact-top-menu" inert={modeUnknown ? "" : undefined} aria-busy={modeUnknown} onClickCapture={(event) => {
     const destination = event.target.closest('.sheet a[href^="#"]');
