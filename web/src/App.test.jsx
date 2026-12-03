@@ -5,6 +5,8 @@ import App, { MODE_LINES } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
 import { setJsonView } from "./components/JsonPane";
 import { Hops } from "./components/PolicyGate";
+import fs from "node:fs";
+import path from "node:path";
 
 const STORY = {
   title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["airlines", "retail", "health"],
@@ -114,8 +116,11 @@ describe("shell", () => {
     expect(within(sheet).getByRole("group", { name: "Mode" })).toBeInTheDocument();
     expect(document.querySelector(".help-body h2")).toBeNull();
     await userEvent.click(within(sheet).getByRole("link", { name: "Diagram", exact: true }));
-    await act(async () => { window.location.hash = "diagram"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     await waitFor(() => expect(screen.getByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument());
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram", exact: true }));
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
     expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(screen.getByTestId("view-menu"));
@@ -124,7 +129,23 @@ describe("shell", () => {
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
     await userEvent.click(within(view).getByTestId("view-font-L"));
     expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
+    const css = fs.readFileSync(path.join(process.cwd(), "src", "app.css"), "utf8");
+    expect(css).toMatch(/html\s*\{\s*font-size:\s*var\(--fs,\s*16px\);/);
+    expect(css).toMatch(/@container shell \(max-width: 1199px\)[\s\S]*?\.shell-bar h1 \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    expect(css).toMatch(/@media \(min-width: 1200px\) and \(max-width: 1599px\)[\s\S]*?\.shell-bar \.top-menu__row > \.seg \{ flex-wrap: nowrap; \}/);
     expect(document.querySelector(".help-body h2")).toBeNull();
+  });
+  it("keeps modified destination clicks native without changing the current page", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    const diagram = screen.getByRole("link", { name: "Diagram", exact: true });
+    const plainClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+    expect(diagram.dispatchEvent(plainClick)).toBe(true);
+    expect(diagram).not.toHaveAttribute("aria-current");
+    // A trusted modifier-click opens a new tab natively; replaceState must not mutate this tab.
+    expect(screen.getByTestId("verdict")).toBeInTheDocument();
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByRole("link", { name: "Delegation & entitlement" })).toHaveAttribute("aria-current", "page");
   });
   it("View selection persists and blocked storage retains the current selection", async () => {
     await ready();

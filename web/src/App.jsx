@@ -59,6 +59,7 @@ export default function App() {
   const [lastRun, setLastRun] = useState(null); // the gate tab's last run; the diagram tab shows its hops in the expanded boxes
   const [presenter, setPresenter] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [navigationKey, setNavigationKey] = useState(0);
   const [resetSignal, setResetSignal] = useState(0);
   const [resetMsg, setResetMsg] = useState("");
 
@@ -104,7 +105,13 @@ export default function App() {
   const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
   const modeLines = { mock: hosted === true ? MODE_LINES.hosted : MODE_LINES.mock, real: MODE_LINES.real };
   const compactMode = (next) => { if (next === "real" && info?.realAvailable === false) { setResetMsg(info?.realReason || "Real is not configured. Mock keeps working."); return; } switchMode(next); };
-  const navigation = <nav className="shell-bar__nav sheet__nav" aria-label="Lab sections">{TABS.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined} onClick={() => select(t.id)}>{t.label}</a>)}</nav>;
+  const navigation = <nav className="shell-bar__nav sheet__nav" aria-label="Lab sections">{TABS.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined} onClick={(event) => {
+    // Preserve Cmd/Ctrl/Shift/Alt-click, middle-click and other native anchor behavior.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    select(t.id);
+    setNavigationKey((n) => n + 1); // also close when the active destination is reselected
+  }}>{t.label}</a>)}</nav>;
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
       <header className="shell-bar">
@@ -114,7 +121,7 @@ export default function App() {
           <span hidden data-testid="mode-badge">{info && info.mode === "real" ? "Real" : "Mock"}</span>
         </span>
         <TopMenu
-          key={tab}
+          key={navigationKey}
           postman={{ repo: "curtismu7/delegation-lab-LAB", slug: "delegation-lab" }}
           mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: "Real is owner-run and RESERVED in this build: the toggle reports it, the live-gateway data path is not wired yet." }}
           vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["airlines"] }}
