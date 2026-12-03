@@ -52,7 +52,7 @@ describe("hand-off from Customer Agent LAB", () => {
     expect(screen.queryByTestId("banner")).toBeNull();
     expect(document.querySelector("header.shell-bar .shell-right button.return-link--header")).not.toBeNull(); // header Back in the shell bar TopMenu
     expect(document.querySelector("main").firstElementChild).toBe(note); // shell bar first, then main with the hand-off strip first (the banner is gone)
-    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(3); // desktop header, compact sheet and page strip
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("live-flip"));
     expect(calls).toContain("/api/scenarios?vertical=finance");
   });

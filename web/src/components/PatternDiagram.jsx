@@ -115,7 +115,7 @@ export default function PatternDiagram({ pattern, resetSignal = 0 }) {
       <DiagramStepBar stepper={stepper} caption={step ? step.label : ""} testId="pattern-step-bar" />
       <button type="button" className="pat-reset" onClick={reset} data-testid="pattern-reset">Reset positions and walkthrough</button>
       {step && (
-        <article className="track__now" data-testid="pattern-now">
+        <article className="tl-track__now" data-testid="pattern-now">
           <h3>Step {stepper.step + 1}: {step.label}</h3>
           <p>{step.say}</p>
         </article>
