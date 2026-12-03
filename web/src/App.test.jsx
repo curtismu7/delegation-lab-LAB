@@ -114,7 +114,7 @@ describe("shell", () => {
     expect(within(sheet).getByLabelText("Vertical")).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Postman" })).toBeInTheDocument();
     expect(within(sheet).getByRole("group", { name: "Mode" })).toBeInTheDocument();
-    expect(document.querySelector(".help-body h2")).toBeNull();
+    expect(document.querySelector('[data-testid="help-dialog"] h2')).toBeNull();
     await userEvent.click(within(sheet).getByRole("link", { name: "Diagram", exact: true }));
     await waitFor(() => expect(screen.getByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument());
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
@@ -131,9 +131,30 @@ describe("shell", () => {
     expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
     const css = fs.readFileSync(path.join(process.cwd(), "src", "app.css"), "utf8");
     expect(css).toMatch(/html\s*\{\s*font-size:\s*var\(--fs,\s*16px\);/);
-    expect(css).toMatch(/@container shell \(max-width: 1199px\)[\s\S]*?\.shell-bar h1 \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
-    expect(css).toMatch(/@media \(min-width: 1200px\) and \(max-width: 1599px\)[\s\S]*?\.shell-bar \.top-menu__row > \.seg \{ flex-wrap: nowrap; \}/);
-    expect(document.querySelector(".help-body h2")).toBeNull();
+    expect(css).toMatch(/@container shell \(max-width: 1599\.99px\)[\s\S]*?\.shell-bar h1 \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    expect(css).toMatch(/@container shell \(max-width: 1599\.99px\)[\s\S]*?\}\s*@media \(min-width: 1600px\)/);
+    expect(css).not.toMatch(/@media \(min-width: 1200px\) and \(max-width: 1599px\)/);
+    expect(document.querySelector('[data-testid="help-dialog"] h2')).toBeNull();
+  });
+  it("compact navigation dismisses with Escape and restores focus after Escape or destination selection", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram", exact: true }));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+  });
+  it("keeps the toolbar inert and indeterminate while the mode is loading", async () => {
+    override.info = () => new Promise(() => {});
+    const { container } = render(<App />);
+    expect(container.querySelector(".compact-top-menu")).toHaveAttribute("inert");
+    expect(container.querySelector(".compact-top-menu")).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector(".compact-top-menu")).toHaveTextContent("MockReal");
+    await waitFor(() => expect(calls.some(c => c.url === "/api/scenarios?vertical=airlines")).toBe(true));
   });
   it("keeps modified destination clicks native without changing the current page", async () => {
     await ready();

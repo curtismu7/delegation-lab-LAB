@@ -7,7 +7,7 @@ import ModeModal from "./mode-modal/ModeModal";
 import { HELP_SECTIONS } from "./helpContent";
 import ShelfLink from "./components/ShelfLink";
 import VerifyMark from "./components/VerifyMark.jsx";
-import TopMenu from "./top-menu/TopMenu";
+import CompactTopMenu from "./components/CompactTopMenu";
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import { readReturnContext } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
@@ -59,7 +59,6 @@ export default function App() {
   const [lastRun, setLastRun] = useState(null); // the gate tab's last run; the diagram tab shows its hops in the expanded boxes
   const [presenter, setPresenter] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [navigationKey, setNavigationKey] = useState(0);
   const [resetSignal, setResetSignal] = useState(0);
   const [resetMsg, setResetMsg] = useState("");
 
@@ -110,7 +109,6 @@ export default function App() {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     select(t.id);
-    setNavigationKey((n) => n + 1); // also close when the active destination is reselected
   }}>{t.label}</a>)}</nav>;
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
@@ -120,10 +118,10 @@ export default function App() {
           <span className="shell-brand__text"><h1>Delegation Lab</h1></span>
           <span hidden data-testid="mode-badge">{info && info.mode === "real" ? "Real" : "Mock"}</span>
         </span>
-        <TopMenu
-          key={navigationKey}
+        <CompactTopMenu
           postman={{ repo: "curtismu7/delegation-lab-LAB", slug: "delegation-lab" }}
-          mode={{ value: info?.mode === "real" ? "real" : "mock", onChange: switchMode, realAvailable: info?.realAvailable ?? null, realHint: "Real is owner-run and RESERVED in this build: the toggle reports it, the live-gateway data path is not wired yet." }}
+          mode={{ value: info?.mode === "real" ? "real" : info?.mode === "mock" ? "mock" : "unknown", onChange: switchMode, realAvailable: info ? info.realAvailable : false, realHintAlways: !info, realHint: info ? "Real is owner-run and RESERVED in this build: the toggle reports it, the live-gateway data path is not wired yet." : "Loading the lab's configured mode." }}
+          modeUnknown={!info}
           vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["airlines"] }}
           theme={{ value: theme, onChange: setTheme }}
           fontSize={{ value: fontSize, onChange: setFontSize }}
@@ -137,13 +135,13 @@ export default function App() {
         >
           {navigation}
           <span className="seg app-mode-sheet" role="group" aria-label="Mode">
-            <button type="button" aria-pressed={info?.mode !== "real"} onClick={() => compactMode("mock")}>Mock</button>
-            <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={info?.realAvailable === false} title={info?.realAvailable === false ? "Real is reserved in this build; no live-gateway data path is wired." : undefined} onClick={() => compactMode("real")}>Real</button>
+            <button type="button" aria-pressed={info?.mode === "mock"} aria-disabled={!info} title={!info ? "Loading the lab's configured mode." : undefined} onClick={() => compactMode("mock")}>Mock</button>
+            <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={!info || info?.realAvailable === false} title={!info ? "Loading the lab's configured mode." : info?.realAvailable === false ? "Real is reserved in this build; no live-gateway data path is wired." : undefined} onClick={() => compactMode("real")}>Real</button>
           </span>
           <label className="top-menu__ctl app-vertical-sheet">Vertical <select aria-label="Vertical" value={vertical} onChange={(e) => setVertical(e.target.value)}>{(story ? story.verticals : ["airlines"]).map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
           <button type="button" className="tbtn app-postman" onClick={() => document.querySelector('[data-testid="postman-download"]')?.click()}>Postman</button>
           <ReturnLink app="delegation-lab" variant="header" className="tbtn app-return-sheet" />
-        </TopMenu>
+        </CompactTopMenu>
       </header>
       <main className="page">
         <ReturnLink app="delegation-lab" />
