@@ -156,6 +156,34 @@ describe("shell", () => {
     expect(container.querySelector(".compact-top-menu")).toHaveTextContent("MockReal");
     await waitFor(() => expect(calls.some(c => c.url === "/api/scenarios?vertical=airlines")).toBe(true));
   });
+  it("keeps navigation and tools usable after /api/info fails while mode stays indeterminate", async () => {
+    override.info = () => Promise.reject(new Error("metadata unavailable"));
+    const { container } = render(<App />);
+    const toolbar = container.querySelector(".compact-top-menu");
+    await screen.findByText("UC1: consent mints act={agent}");
+    await screen.findByTestId("verdict");
+    expect(toolbar).not.toHaveAttribute("inert");
+    expect(toolbar).toHaveAttribute("aria-busy", "false");
+    expect(toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')).toHaveLength(2);
+    for (const group of toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')) {
+      expect(group).toHaveAttribute("inert");
+      expect(group).toHaveAttribute("aria-disabled", "true");
+      expect(group).toHaveAttribute("aria-busy", "false");
+    }
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByRole("link", { name: "Diagram", exact: true }));
+    expect(await screen.findByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Talk track", exact: true }));
+    expect(screen.getByTestId("talk-track")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("help-link"));
+    expect(screen.getByTestId("help-dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByTestId("menu-button"));
+    expect(screen.getByTestId("menu-sheet")).toBeInTheDocument();
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("button", { name: "Reset", exact: true }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/reset" && c.opts.method === "POST")).toBe(true));
+  });
   it("keeps modified destination clicks native without changing the current page", async () => {
     await ready();
     await userEvent.click(screen.getByTestId("mode-modal-ok"));

@@ -121,7 +121,8 @@ export default function App() {
         <CompactTopMenu
           postman={{ repo: "curtismu7/delegation-lab-LAB", slug: "delegation-lab" }}
           mode={{ value: info?.mode === "real" ? "real" : info?.mode === "mock" ? "mock" : "unknown", onChange: switchMode, realAvailable: info ? info.realAvailable : false, realHintAlways: !info, realHint: info ? "Real is owner-run and RESERVED in this build: the toggle reports it, the live-gateway data path is not wired yet." : "Loading the lab's configured mode." }}
-          modeUnknown={!info}
+          modeUnknown={info === undefined}
+          modeUnavailable={info === null}
           vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["airlines"] }}
           theme={{ value: theme, onChange: setTheme }}
           fontSize={{ value: fontSize, onChange: setFontSize }}
@@ -134,9 +135,9 @@ export default function App() {
           extra={<span className="shell-extras"><VerifyMark id="delegation-lab" /><ReturnLink app="delegation-lab" variant="header" /></span>}
         >
           {navigation}
-          <span className="seg app-mode-sheet" role="group" aria-label="Mode">
-            <button type="button" aria-pressed={info?.mode === "mock"} aria-disabled={!info} title={!info ? "Loading the lab's configured mode." : undefined} onClick={() => compactMode("mock")}>Mock</button>
-            <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={!info || info?.realAvailable === false} title={!info ? "Loading the lab's configured mode." : info?.realAvailable === false ? "Real is reserved in this build; no live-gateway data path is wired." : undefined} onClick={() => compactMode("real")}>Real</button>
+          <span className="seg app-mode-sheet" role="group" aria-label="Mode" inert={!info ? "" : undefined} aria-busy={info === undefined} aria-disabled={info === null}>
+            <button type="button" aria-pressed={info?.mode === "mock"} title={!info ? "The lab's configured mode is unavailable." : undefined} onClick={() => compactMode("mock")}>Mock</button>
+            <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={info?.realAvailable === false} title={!info ? "The lab's configured mode is unavailable." : info?.realAvailable === false ? "Real is reserved in this build; no live-gateway data path is wired." : undefined} onClick={() => compactMode("real")}>Real</button>
           </span>
           <label className="top-menu__ctl app-vertical-sheet">Vertical <select aria-label="Vertical" value={vertical} onChange={(e) => setVertical(e.target.value)}>{(story ? story.verticals : ["airlines"]).map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
           <button type="button" className="tbtn app-postman" onClick={() => document.querySelector('[data-testid="postman-download"]')?.click()}>Postman</button>

@@ -2,11 +2,19 @@ import { useEffect, useRef } from "react";
 import TopMenu from "../top-menu/TopMenu";
 
 // Keyboard behavior around the pinned TopMenu; its internal open state is never duplicated.
-export default function CompactTopMenu({ modeUnknown = false, ...props }) {
+export default function CompactTopMenu({ modeUnknown = false, modeUnavailable = false, ...props }) {
   const root = useRef(null);
   const menu = () => root.current?.querySelector('[data-testid="menu-button"]');
   const sheet = () => root.current?.querySelector('[data-testid="menu-sheet"]');
   const dismiss = () => { if (sheet()) { menu()?.click(); menu()?.focus(); } };
+  useEffect(() => {
+    const group = root.current?.querySelector('[data-testid="mode-seg"]');
+    if (!group) return;
+    if (modeUnknown || modeUnavailable) group.setAttribute("inert", "");
+    else group.removeAttribute("inert");
+    group.setAttribute("aria-busy", String(modeUnknown));
+    group.setAttribute("aria-disabled", String(modeUnavailable));
+  }, [modeUnknown, modeUnavailable]);
   useEffect(() => {
     const key = (event) => {
       if (event.key !== "Escape" || !sheet()) return;
