@@ -4,6 +4,7 @@ import DiagramTab from "./components/DiagramTab";
 import TalkTrack from "./components/TalkTrack";
 import HelpDialog from "./help-dialog/HelpDialog";
 import ModeModal from "./mode-modal/ModeModal";
+import ChatPanel from "./chat-agent/ChatPanel.jsx";
 import { HELP_SECTIONS } from "./helpContent";
 import ShelfLink from "./components/ShelfLink";
 import VerifyMark from "./components/VerifyMark.jsx";
@@ -158,6 +159,15 @@ export default function App() {
                 </aside>
               )}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} onRun={setLastRun} />}
+              {tab === "gate" && <ChatPanel
+                mode={info?.mode ?? "mock"}
+                starters={[
+                  "Show my itinerary",
+                  "Look up my member profile",
+                  "Refund $60000",
+                  "Flip demoUser to premium, then refund $60000",
+                ]}
+              />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
             </>
