@@ -60,7 +60,7 @@ export default function App() {
   const [error, setError] = useState(null);
   // The agent chat is the default view (criterion 21) — EXCEPT when another lab hands off a scenario
   // (Customer Agent LAB → #gate with the scenario preselected): the hand-off lands on the mechanics.
-  const [requested] = useState(() => hashParts().scenario || scenarioFor(handoff));
+  const [requested, setRequested] = useState(() => hashParts().scenario || scenarioFor(handoff));
   // A hand-off (from=customer-agent) or a #gate hash lands on the mechanics; a plain visit opens the agent chat.
   const [tab, setTab] = useState(() => (requested || handoff?.from || hashParts().tab !== "agent" ? "gate" : "agent"));
   const [lastRun, setLastRun] = useState(null); // the gate tab's last run; the diagram tab shows its hops in the expanded boxes
