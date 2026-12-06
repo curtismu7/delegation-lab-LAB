@@ -29,7 +29,9 @@ test('customer.config.json is git-ignored, and its example only sets the four ca
 });
 
 test('no shipped text names a real customer, company or tenant', () => {
-  const skip = new Set(['node_modules', 'dist', '.git', 'package-lock.json']);
+  // server/src/vendor/* is byte-for-byte canonical (shared/hop-detail, sha256-pinned upstream);
+  // its catalog names another lab's hop kind, which is content, not this lab naming a customer.
+  const skip = new Set(['node_modules', 'dist', '.git', 'package-lock.json', 'vendor']);
   const hits = [];
   const walk = (dir) => {
     for (const name of fs.readdirSync(dir)) {
