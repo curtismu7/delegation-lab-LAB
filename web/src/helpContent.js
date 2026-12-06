@@ -25,7 +25,7 @@ export const HELP_SECTIONS = [
   },
   {
     heading: "Mode honesty",
-    body: "Mock is the story: fully offline (mock token chain, mock gateway policy, mock directory). Real is owner-run and RESERVED in this build — the toggle reports the configured environment, but no live policy-engine data path is wired yet, and an unconfigured switch is disabled with a how-to tooltip. The header badge says Real or Mock."
+    body: "Mock is the story: fully offline (mock token chain, mock gateway policy, mock directory). Real is owner-run and RESERVED in this build — the toggle reports the configured environment, but no live policy-engine data path is wired yet, and an unconfigured switch is disabled with a how-to tooltip. The segmented control in the toolbar or compact Mode group says Real or Mock."
   },
   {
     heading: "The three ideas, in one line each",

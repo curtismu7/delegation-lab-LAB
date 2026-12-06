@@ -1,10 +1,12 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { MODE_LINES } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
 import { setJsonView } from "./components/JsonPane";
 import { Hops } from "./components/PolicyGate";
+import fs from "node:fs";
+import path from "node:path";
 
 const STORY = {
   title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["airlines", "retail", "health"],
@@ -46,7 +48,8 @@ function mockFetch() {
     calls.push({ url, opts });
     const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
     if (url.startsWith("/api/scenarios")) return override.scenarios ? override.scenarios() : json(STORY);
-    if (url === "/api/info") return override.info ? override.info() : json({ mode: "mock", simulated: true, hosted: false });
+    if (url === "/api/info") return override.info ? override.info() : json({ mode: "mock", simulated: true, hosted: false, version: "test-version" });
+    if (url === "/api/shelf") return json({ shelfUrl: "https://shelf.example" });
     if (url.startsWith("/api/diagram")) return json(DIAGRAM);
     if (url === "/api/directory") return json({ groups: memberships, demoAgent: "demo-agent", workspace: "t" });
     if (url === "/api/directory/flip") {
@@ -86,7 +89,7 @@ describe("shell", () => {
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(/^MOCKSimulated: a mock delegated token chain/);
     expect(screen.queryByTestId("banner")).toBeNull();
     expect(document.querySelector(".banner")).toBeNull();
-    expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
     const ev = calls.find((c) => c.url.startsWith("/api/tool"));
     expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
   });
@@ -94,6 +97,144 @@ describe("shell", () => {
     await ready();
     await userEvent.click(screen.getByTestId("reset"));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/reset" && c.opts.method === "POST")).toBe(true));
+  });
+  it("final UI keeps every destination and tool reachable, including in the compact sheet", async () => {
+    await ready();
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
+    const menu = screen.getByTestId("top-menu");
+    for (const name of ["Delegation & entitlement", "Diagram", "Talk track"]) expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
+    await screen.findByTestId("shelf-link");
+    for (const id of ["mode-seg", "vertical-select", "presenter", "talk-track-toggle", "shelf-link", "help-link", "view-menu", "version", "postman-download", "reset"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shelf", exact: true })).toHaveAttribute("href", "https://shelf.example");
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    const sheet = screen.getByTestId("menu-sheet");
+    for (const name of ["Delegation & entitlement", "Diagram", "Present", "Shelf", "Help", "Reset"]) expect(within(sheet).getByText(name, { exact: true })).toBeInTheDocument();
+    expect(within(sheet).getAllByText("Talk track", { exact: true })).toHaveLength(2); // destination and tool
+    expect(within(sheet).getByLabelText("Vertical")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Postman" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("group", { name: "Mode" })).toBeInTheDocument();
+    expect(document.querySelector('[data-testid="help-dialog"] h2')).toBeNull();
+    await userEvent.click(within(sheet).getByRole("link", { name: "Diagram", exact: true }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument());
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram", exact: true }));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByTestId("view-menu"));
+    const view = screen.getByTestId("view-pop");
+    await userEvent.click(within(view).getByTestId("view-theme-dark"));
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    await userEvent.click(within(view).getByTestId("view-font-L"));
+    expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
+    const css = fs.readFileSync(path.join(process.cwd(), "src", "app.css"), "utf8");
+    expect(css).toMatch(/html\s*\{\s*font-size:\s*var\(--fs,\s*16px\);/);
+    expect(css).toMatch(/@container shell \(max-width: 1599\.99px\)[\s\S]*?\.shell-bar h1 \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    expect(css).toMatch(/@container shell \(max-width: 1599\.99px\)[\s\S]*?\}\s*@media \(min-width: 1600px\)/);
+    expect(css).not.toMatch(/@media \(min-width: 1200px\) and \(max-width: 1599px\)/);
+    expect(document.querySelector('[data-testid="help-dialog"] h2')).toBeNull();
+  });
+  it("compact navigation dismisses with Escape and restores focus after Escape or destination selection", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram", exact: true }));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+  });
+  it.each([
+    { tool: "Help", dialog: "help-dialog" },
+    { tool: "test-version", dialog: "release-notes" },
+  ])("keeps focus inside the compact $tool dialog after the next animation frame", async ({ tool, dialog }) => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("button", { name: tool, exact: true }));
+    const opened = screen.getByTestId(dialog);
+    expect(opened.contains(document.activeElement)).toBe(true);
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(opened.contains(document.activeElement)).toBe(true);
+    expect(screen.getByTestId("menu-button")).not.toHaveFocus();
+  });
+  it("returns compact focus to Menu after Reset instead", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("menu-button"));
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("button", { name: "Reset", exact: true }));
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
+  });
+  it("keeps the toolbar inert and indeterminate while the mode is loading", async () => {
+    override.info = () => new Promise(() => {});
+    const { container } = render(<App />);
+    expect(container.querySelector(".compact-top-menu")).toHaveAttribute("inert");
+    expect(container.querySelector(".compact-top-menu")).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector(".compact-top-menu")).toHaveTextContent("MockReal");
+    await waitFor(() => expect(calls.some(c => c.url === "/api/scenarios?vertical=airlines")).toBe(true));
+  });
+  it("keeps navigation and tools usable after /api/info fails while mode stays indeterminate", async () => {
+    override.info = () => Promise.reject(new Error("metadata unavailable"));
+    const { container } = render(<App />);
+    const toolbar = container.querySelector(".compact-top-menu");
+    await screen.findByText("UC1: consent mints act={agent}");
+    await screen.findByTestId("verdict");
+    expect(toolbar).not.toHaveAttribute("inert");
+    expect(toolbar).toHaveAttribute("aria-busy", "false");
+    expect(toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')).toHaveLength(2);
+    for (const group of toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')) {
+      expect(group).toHaveAttribute("inert");
+      expect(group).toHaveAttribute("aria-disabled", "true");
+      expect(group).toHaveAttribute("aria-busy", "false");
+    }
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByRole("link", { name: "Diagram", exact: true }));
+    expect(await screen.findByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Talk track", exact: true }));
+    expect(screen.getByTestId("talk-track")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("help-link"));
+    expect(screen.getByTestId("help-dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByTestId("menu-button"));
+    expect(screen.getByTestId("menu-sheet")).toBeInTheDocument();
+    await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("button", { name: "Reset", exact: true }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/reset" && c.opts.method === "POST")).toBe(true));
+  });
+  it("keeps modified destination clicks native without changing the current page", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    const diagram = screen.getByRole("link", { name: "Diagram", exact: true });
+    const plainClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+    expect(diagram.dispatchEvent(plainClick)).toBe(true);
+    expect(diagram).not.toHaveAttribute("aria-current");
+    // A trusted modifier-click opens a new tab natively; replaceState must not mutate this tab.
+    expect(screen.getByTestId("verdict")).toBeInTheDocument();
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByRole("link", { name: "Delegation & entitlement" })).toHaveAttribute("aria-current", "page");
+  });
+  it("View selection persists and blocked storage retains the current selection", async () => {
+    await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await userEvent.click(screen.getByTestId("view-menu"));
+    await userEvent.click(screen.getByTestId("view-theme-light"));
+    await userEvent.click(screen.getByTestId("view-font-S"));
+    expect(localStorage.getItem("dl.theme")).toBe("light");
+    expect(localStorage.getItem("dl.font")).toBe("S");
+    const own = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", { configurable: true, value: { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } } });
+    try {
+      await userEvent.click(screen.getByTestId("view-font-M"));
+      await userEvent.click(screen.getByTestId("view-theme-dark"));
+      expect(screen.getByTestId("view-font-M")).toHaveAttribute("aria-pressed", "true");
+      expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+      expect(document.documentElement.style.getPropertyValue("--fs")).toBe("16px");
+    } finally { if (own) Object.defineProperty(window, "localStorage", own); }
   });
 });
 
@@ -175,7 +316,7 @@ describe("talk track and presenter mode", () => {
   });
   it("the hosted build says Hosted simulation in the MOCK modal", async () => {
     STORY.hosted = true;
-    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/^MOCKHosted simulation:/)); expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock"); expect(screen.getByTestId("mode-select")).toHaveValue("mock"); }
+    try { render(<App />); await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveTextContent(/^MOCKHosted simulation:/)); expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock"); expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true"); }
     finally { STORY.hosted = false; }
   });
 });
