@@ -4,7 +4,7 @@ import DiagramTab from "./components/DiagramTab";
 import TalkTrack from "./components/TalkTrack";
 import HelpDialog from "./help-dialog/HelpDialog";
 import ModeModal from "./mode-modal/ModeModal";
-import ChatPanel from "./chat-agent/ChatPanel.jsx";
+import AgentRunTab from "./AgentRunTab.jsx";
 import { HELP_SECTIONS } from "./helpContent";
 import ShelfLink from "./components/ShelfLink";
 import VerifyMark from "./components/VerifyMark.jsx";
@@ -16,10 +16,13 @@ import { getJson, resetWorkspace, setMode } from "./api";
 import { applyFontSize } from "./top-menu/TopMenu";
 
 export const TABS = [
+  { id: "agent", label: "Agent chat" },
   { id: "gate", label: "Delegation & entitlement" },
   { id: "diagram", label: "Diagram" },
   { id: "talk", label: "Talk track" },
 ];
+// The agent chat is the default view (criterion 21); the mechanics tabs stay after it.
+const DEFAULT_TAB = "agent";
 // The Real-or-mock modal's lines (it replaced the simulation banner). It never claims a mode before it knows: until /api/info answers (or if it fails) it is
 // not shown (mode null). Hosted is Mock only and has its own Mock line. Real is reserved in this build.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
@@ -42,7 +45,7 @@ const hashParts = () => {
   const h = window.location.hash.replace("#", "");
   const m = /^scenario-([a-z0-9-]{1,40})$/.exec(h);
   if (m) return { tab: "gate", scenario: m[1] };
-  return { tab: TABS.some((t) => t.id === h) ? h : "gate", scenario: null };
+  return { tab: TABS.some((t) => t.id === h) ? h : DEFAULT_TAB, scenario: null };
 };
 
 export default function App() {
@@ -55,8 +58,11 @@ export default function App() {
   const [theme, setTheme] = useState(() => stored("dl.theme", "auto", ["auto", "light", "dark"]));
   const [fontSize, setFontSize] = useState(() => stored("dl.font", "M", ["S", "M", "L"]));
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState(hashParts().tab);
-  const [requested, setRequested] = useState(() => hashParts().scenario || scenarioFor(handoff));
+  // The agent chat is the default view (criterion 21) — EXCEPT when another lab hands off a scenario
+  // (Customer Agent LAB → #gate with the scenario preselected): the hand-off lands on the mechanics.
+  const [requested] = useState(() => hashParts().scenario || scenarioFor(handoff));
+  // A hand-off (from=customer-agent) or a #gate hash lands on the mechanics; a plain visit opens the agent chat.
+  const [tab, setTab] = useState(() => (requested || handoff?.from || hashParts().tab !== "agent" ? "gate" : "agent"));
   const [lastRun, setLastRun] = useState(null); // the gate tab's last run; the diagram tab shows its hops in the expanded boxes
   const [presenter, setPresenter] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -158,16 +164,8 @@ export default function App() {
                   {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "consent", "gateway", "group", "tier", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
+              {tab === "agent" && <AgentRunTab key={vertical} vertical={vertical} resetSignal={resetSignal} onRun={setLastRun} />}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} onRun={setLastRun} />}
-              {tab === "gate" && <ChatPanel
-                mode={info?.mode ?? "mock"}
-                starters={[
-                  "Show my itinerary",
-                  "Look up my member profile",
-                  "Refund $60000",
-                  "Flip demoUser to premium, then refund $60000",
-                ]}
-              />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}
             </>

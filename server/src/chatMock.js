@@ -6,6 +6,8 @@
 // consent, the call, the reply — exactly the steps the page walks, in one turn.
 import { mintDelegatedToken, validateToken, evaluatePolicy, createDirectory, TIERS, DEFAULT_TIER, PREMIUM_GROUP } from './delegation.js';
 import { VERTICALS, DEFAULT_VERTICAL, fill } from './cast.js';
+import { newTrace, buildHops } from './trace.js';
+import { hopsOf } from './hopsOf.js';
 import { AGENT_LIMITS as CHAT_LIMITS } from './chatAgent.js';
 
 const DEMO_AGENT = 'passenger-chat-agent';
@@ -80,14 +82,19 @@ export function mockTurn({ message, history } = {}) {
   const user = plan.user ?? DEMO_USER;
   const agent = plan.rogueActor ? 'not-a-registered-agent' : DEMO_AGENT;
 
-  if (!state.token || state.token.sub !== user || state.token.act.sub !== agent) {
+  // Re-mint when the user or actor changed, or when the live token has expired (ttl 600s): the
+  // consent is a mock exchange, so a fresh token is the same consent, re-minted.
+  const expired = state.token && typeof state.token.exp === 'number' && state.token.exp <= Math.floor(Date.now() / 1000);
+  if (!state.token || state.token.sub !== user || state.token.act.sub !== agent || expired) {
     state.token = mintDelegatedToken({ userSub: user, agentClientId: agent });
   }
   const gate = validateToken(state.token, { authorizedActors: [DEMO_AGENT], upstreamAudiences: UPSTREAM_AUDIENCES, now: () => Date.now() });
+  const trace = newTrace(null);
   if (!gate.valid) {
+    const hops = buildHops({ trace, cast, stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, tier: null });
     return {
       reply: `DENY at the gateway stage — ${gate.reason} The token was minted with act=${state.token.act.sub}, and the actor allow-list only names ${DEMO_AGENT}. This is the actor check (UC1's chain, UC9's neighbour): consent alone does not make an agent trusted.`,
-      run: { ok: false, headline: `DENY · ${gate.code}`, kind: 'tool', tool, amount, decision: 'DENY', stage: 'gateway', code: gate.code, reason: gate.reason, token: { sub: state.token.sub, act: state.token.act, aud: state.token.aud, exp: state.token.exp } },
+      run: { ok: false, headline: `DENY · ${gate.code}`, kind: 'tool', tool, amount, decision: 'DENY', stage: 'gateway', code: gate.code, reason: gate.reason, hops, hopsDemo: hopsOf({ hops, decision: 'DENY', stage: 'gateway', reason: gate.reason, tool, amount, tier: null }, { mode: 'mock' }), token: { sub: state.token.sub, act: state.token.act, aud: state.token.aud, exp: state.token.exp } },
     };
   }
   const groups = state.directory.groupsOf(state.token.sub);
@@ -98,8 +105,9 @@ export function mockTurn({ message, history } = {}) {
   else if (verdict.code === 'group_entitlement') extras.push('The group gate fires before the tier check: scopes on the token do not matter here (UC9).');
   else if (verdict.code === 'tier_ceiling') extras.push(`Tier ${tier} caps amounts at $${TIERS[tier].maxAmountUsd} (UC21). Say "flip demoUser to premium" and run it again — membership expands capability.`);
   else if (verdict.code === 'tier_tool') extras.push(`Positive least privilege: ${tool} is premium-only (UC21). Flip the user to premium and the same call permits.`);
+  const hops = buildHops({ trace, cast, stage: verdict.decision === 'PERMIT' ? 'policy-permit' : 'policy-deny', code: verdict.code, reason: verdict.reason, tool, amount, tier, user: state.token.sub, act: state.token.act, groups });
   return {
     reply: `${sentence({ decision: verdict.decision, stage: 'policy', reason: verdict.reason })} ${extras.join(' ')}`.trim(),
-    run: { ok: verdict.decision === 'PERMIT', headline: `${verdict.decision} · ${verdict.code ?? verdict.decision.toLowerCase()}`, kind: 'tool', tool, amount, decision: verdict.decision, stage: 'policy', code: verdict.code ?? null, reason: verdict.reason, tier, groups, token: { sub: state.token.sub, act: state.token.act, aud: state.token.aud, exp: state.token.exp } },
+    run: { ok: verdict.decision === 'PERMIT', headline: `${verdict.decision} · ${verdict.code ?? verdict.decision.toLowerCase()}`, kind: 'tool', tool, amount, decision: verdict.decision, stage: 'policy', code: verdict.code ?? null, reason: verdict.reason, tier, groups, hops, hopsDemo: hopsOf({ hops, decision: verdict.decision, stage: 'policy', reason: verdict.reason, tool, amount, tier, user: state.token.sub, act: state.token.act, groups }, { mode: 'mock' }), token: { sub: state.token.sub, act: state.token.act, aud: state.token.aud, exp: state.token.exp } },
   };
 }
