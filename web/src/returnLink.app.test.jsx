@@ -66,12 +66,15 @@ describe("hand-off from Customer Agent LAB", () => {
   });
 
   it("no from, an unknown from or a bad id: no strip, no button, defaults", async () => {
+    // None of these is a valid hand-off (unknown from, or a bad uc), so the lab opens on the agent
+    // chat (criterion 21) with the default scenario (none preselected) and no strip.
     for (const q of ["/", "/?from=elsewhere&uc=UC9", "/?from=customer-agent&uc=%3Cb%3E", "/?from=customer-agent&uc=UC9&vertical=a%20b"]) {
       window.history.replaceState(null, "", q);
       render(<App />);
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
       expect(screen.queryByRole("note")).toBeNull();
-      await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("null"));
+      expect(screen.queryByTestId("pg")).toBeNull();
+      await waitFor(() => expect(screen.getByTestId("agent-run")).toBeTruthy());
       cleanup();
     }
   });

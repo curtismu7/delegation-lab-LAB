@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { render, screen, waitFor, within, act } from "@testing-library/react";
+import { render, screen, waitFor, within, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { MODE_LINES } from "./App";
 import { labelOffsets } from "./components/PatternDiagram";
@@ -71,6 +71,21 @@ function mockFetch() {
       if (b.tool === "issue_refund" && Number(b.amount) > 50000) return json({ decision: "DENY", stage: "policy", code: "tier_amount_exceeded", reason: "exceeds the Premium ceiling of $50000", tool: b.tool, user: t.sub, act: t.act, groups, tier: "Premium", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 403);
       return json({ decision: "PERMIT", stage: "policy", code: null, reason: "permits", tool: b.tool, user: t.sub, act: t.act, groups, tier: groups.includes("premiumTier") ? "Premium" : "Standard", traceId: "a".repeat(32), hops: [hop(1), hop(2), hop(3), hop(4), hop(5)] }, 200);
     }
+    if (url === "/api/chat/meta") return json({ mode: "mock", agent: { configured: false, model: null, reason: "Set AI_ANTHROPIC_API_KEY …" }, limits: { messageChars: 2000 } });
+    if (url === "/api/chat") {
+      const b = JSON.parse(opts.body || "{}");
+      // The same decision the /api/tool mock above makes, so the chat tests walk real shapes.
+      const text = String(b.message || "");
+      const tool = /profile|member|skymiles/i.test(text) ? "get_member_profile" : /refund/i.test(text) ? "issue_refund" : "get_itinerary";
+      const amount = Number((text.match(/\$([0-9,]+)/) || [])[1]?.replace(/,/g, "")) || null;
+      const user = /premiumUser/i.test(text) ? "premiumUser" : "demoUser";
+      const rogue = /rogue/i.test(text);
+      if (rogue) return json({ mode: "mock", reply: "DENY at the gateway stage", run: { decision: "DENY", stage: "gateway", code: "unauthorized_actor", reason: "not on the allow-list", tool, amount, hops: [hop(1), hop(2), hop(3)], hopsDemo: [hop(1), hop(2), hop(3)] } });
+      const groups = memberships[user] || [];
+      if (tool === "issue_refund" && !groups.includes("premiumTier")) return json({ mode: "mock", reply: "DENY at the policy stage", run: { decision: "DENY", stage: "policy", code: "tier_tool_not_allowed", reason: "restricted to Premium members", tool, amount, user, groups, tier: "Standard", hops: [hop(1), hop(2), hop(3), hop(4), hop(5)], hopsDemo: [hop(1), hop(2), hop(3), hop(4), hop(5)] } });
+      if (tool === "issue_refund" && amount > 50000) return json({ mode: "mock", reply: "DENY at the policy stage", run: { decision: "DENY", stage: "policy", code: "tier_amount_exceeded", reason: "exceeds the Premium ceiling of $50000", tool, amount, user, groups, tier: "Premium", hops: [hop(1), hop(2), hop(3), hop(4), hop(5)], hopsDemo: [hop(1), hop(2), hop(3), hop(4), hop(5)] } });
+      return json({ mode: "mock", reply: "PERMIT", run: { decision: "PERMIT", stage: "policy", code: null, reason: "permits", tool, amount, user, groups, tier: groups.includes("premiumTier") ? "Premium" : "Standard", hops: [hop(1), hop(2), hop(3), hop(4), hop(5)], hopsDemo: [hop(1), hop(2), hop(3), hop(4), hop(5)] } });
+    }
     if (url === "/api/runs") return json({ workspace: "t", runs: [] });
     if (url === "/api/reset") { memberships = { demoUser: ["privileged"], premiumUser: ["privileged"] }; override = {}; return json({ reset: "ok" }); }
     return json({}, 404);
@@ -78,11 +93,28 @@ function mockFetch() {
 }
 beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; });
 
-const ready = async () => { render(<App />); await screen.findByText("UC1: consent mints act={agent}"); await screen.findByTestId("verdict"); };
+const ready = async ({ run = false } = {}) => {
+  render(<App />);
+  await screen.findByTestId("agent-run");
+  await screen.findByTestId("mode-modal-ok");
+  if (run) {
+    // One chat turn: the agent tab runs the flow on send, like the visitor would.
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Show my itinerary" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+    await waitFor(() => expect(screen.getByTestId("turn-answer")).toBeInTheDocument());
+  }
+};
+
+
+// The lab now opens on the agent chat; a test that exercises another tab clicks its nav link first.
+const goTo = async (label, testid) => {
+  await userEvent.click(within(await screen.findByTestId("top-menu")).getByRole("link", { name: label }));
+  await screen.findByTestId(testid);
+};
 
 describe("shell", () => {
   it("opens on the MOCK modal (no banner), shows the mode, and sends X-Workspace on API calls", async () => {
-    await ready();
+    await ready({ run: true });
     expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
     expect(screen.getByTestId("mode-modal")).toHaveTextContent("MOCK");
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(MODE_LINES.mock);
@@ -90,8 +122,9 @@ describe("shell", () => {
     expect(screen.queryByTestId("banner")).toBeNull();
     expect(document.querySelector(".banner")).toBeNull();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
-    const ev = calls.find((c) => c.url.startsWith("/api/tool"));
-    expect(ev.opts.headers["x-workspace"]).toMatch(/^[a-z0-9-]{1,40}$/);
+    const ev = calls.find((c) => c.url.startsWith("/api/") && c.opts.method === "POST");
+    expect(ev).toBeTruthy();
+    expect(ev.opts.headers["x-workspace"] ?? ev.opts.headers?.get?.("x-workspace")).toMatch(/^[a-z0-9-]{1,40}$/);
   });
   it("Reset calls /api/reset", async () => {
     await ready();
@@ -102,7 +135,7 @@ describe("shell", () => {
     await ready();
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
     const menu = screen.getByTestId("top-menu");
-    for (const name of ["Delegation & entitlement", "Diagram", "Talk track"]) expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
+    for (const name of ["Agent chat", "Delegation & entitlement", "Diagram", "Talk track"]) expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
     await screen.findByTestId("shelf-link");
     for (const id of ["mode-seg", "vertical-select", "presenter", "talk-track-toggle", "shelf-link", "help-link", "view-menu", "version", "postman-download", "reset"]) expect(screen.getByTestId(id)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Shelf", exact: true })).toHaveAttribute("href", "https://shelf.example");
@@ -182,8 +215,8 @@ describe("shell", () => {
     override.info = () => Promise.reject(new Error("metadata unavailable"));
     const { container } = render(<App />);
     const toolbar = container.querySelector(".compact-top-menu");
-    await screen.findByText("UC1: consent mints act={agent}");
-    await screen.findByTestId("verdict");
+    await screen.findByTestId("agent-run");
+    await goTo("Delegation & entitlement", "verdict");
     expect(toolbar).not.toHaveAttribute("inert");
     expect(toolbar).toHaveAttribute("aria-busy", "false");
     expect(toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')).toHaveLength(2);
@@ -209,6 +242,7 @@ describe("shell", () => {
   it("keeps modified destination clicks native without changing the current page", async () => {
     await ready();
     await userEvent.click(screen.getByTestId("mode-modal-ok"));
+    await goTo("Delegation & entitlement", "verdict"); // the assertion below expects the gate tab to remain current
     const diagram = screen.getByRole("link", { name: "Diagram", exact: true });
     const plainClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
     expect(diagram.dispatchEvent(plainClick)).toBe(true);
@@ -241,6 +275,8 @@ describe("shell", () => {
 describe("delegation & entitlement tab", () => {
   it("runs the UC1 scenario: PERMITTED with the token chain shown, hops and facts", async () => {
     await ready();
+    await goTo("Delegation & entitlement", "verdict");
+    await goTo("Delegation & entitlement", "verdict");
     await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("PERMITTED"));
     expect(screen.getByTestId("who")).toHaveTextContent("act=demo-agent");
     expect(screen.getByTestId("hops")).toHaveTextContent(/traceparent: 00-a{32}-1{16}-01/);
@@ -248,6 +284,8 @@ describe("delegation & entitlement tab", () => {
   });
   it("sends the picked vertical on every /api/tool call, so the hops use that pack's gateway host and not the server default", async () => {
     await ready();
+    await goTo("Delegation & entitlement", "verdict");
+    await goTo("Delegation & entitlement", "verdict");
     await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=airlines")).toBe(true));
     expect(calls.some((c) => c.url === "/api/tool")).toBe(false);
     await userEvent.selectOptions(screen.getByTestId("vertical-select"), "retail");
@@ -261,6 +299,7 @@ describe("delegation & entitlement tab", () => {
   });
   it("routes UC9 to DENIED at the policy stage with the group reason", async () => {
     await ready();
+    await goTo("Delegation & entitlement", "verdict");
     await userEvent.click(screen.getByRole("button", { name: /UC9: not in the required group/ }));
     await waitFor(() => expect(screen.getByTestId("verdict")).toHaveTextContent("DENIED"));
     expect(screen.getByTestId("stage")).toHaveTextContent("POLICY decided");
@@ -269,12 +308,14 @@ describe("delegation & entitlement tab", () => {
   });
   it("the live directory board flips membership and shows the groups", async () => {
     await ready();
+    await goTo("Delegation & entitlement", "verdict");
     await userEvent.click(screen.getByTestId("flip-privileged"));
     await waitFor(() => expect(screen.getByTestId("dir-msg")).toHaveTextContent("demoUser -> [ no groups ]"));
     await waitFor(() => expect(screen.getByTestId("dir-groups")).toHaveTextContent("demoUser: [ no groups ]"));
   });
   it("a manual call with a rogue agent id is refused at the gateway stage", async () => {
     await ready();
+    await goTo("Delegation & entitlement", "verdict");
     await userEvent.clear(screen.getByTestId("call-agent"));
     await userEvent.type(screen.getByTestId("call-agent"), "rogue");
     await userEvent.click(screen.getByTestId("call-run"));
@@ -365,7 +406,8 @@ describe("mode modal on every tab, presenter mode, hosted mode and the unknown s
     let release; const held = new Promise((r) => { release = r; });
     override.info = async () => { await held; return { ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }; };
     render(<App />);
-    await screen.findByText("UC1: consent mints act={agent}");
+    await screen.findByTestId("agent-run");
+    await goTo("Delegation & entitlement", "verdict");
     expect(screen.queryByTestId("mode-modal")).toBeNull();
     release();
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
@@ -381,6 +423,7 @@ describe("JSON panes (Rule 24)", () => {
   beforeEach(() => setJsonView("form"));
   it("the scenario input is a Form | JSON pane with this lab's keys stood out, and never scrolls", async () => {
     await ready();
+    await goTo("Delegation & entitlement", "scenario-prefs-box");
     const box = screen.getByTestId("scenario-prefs-box");
     expect(box).toHaveAttribute("data-view", "form");
     expect(screen.getByTestId("scenario-prefs-formatted")).toHaveTextContent("Form");

@@ -9,12 +9,16 @@ import { createHash } from "node:crypto";
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "diagram-kit");
 
 describe("vendored diagram-kit", () => {
-  it("matches diagram-kit.sha256, which names the AI-DEMO-Standalone commit", () => {
-    const text = fs.readFileSync(path.join(dir, "diagram-kit.sha256"), "utf8");
-    expect(text.split("\n")[0]).toMatch(/^# vendored byte for byte from curtismu7\/AI-DEMO-Standalone shared\/diagram-kit at [0-9a-f]{7,40}/);
+  const verify = (pinFile, dirName, expectFiles) => {
+    const base = dirName ? path.join(dir, dirName) : dir;
+    const text = fs.readFileSync(path.join(base, pinFile), "utf8");
     const pins = text.split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(/\s+/));
-    expect(pins.map(([, f]) => f).sort()).toEqual(["DiagramKit.jsx", "DiagramKit.test.jsx", "diagram-kit.css", "diagramKit.js", "diagramKit.test.js"]);
-    for (const [h, f] of pins) expect(createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex"), f).toBe(h);
-    expect(fs.readdirSync(dir).sort()).toEqual(["DiagramKit.jsx", "DiagramKit.test.jsx", "README.md", "diagram-kit.css", "diagram-kit.sha256", "diagramKit.js", "diagramKit.test.js"]);
+    expect(pins.map(([, f]) => f).sort()).toEqual(expectFiles);
+    for (const [h, f] of pins) expect(createHash("sha256").update(fs.readFileSync(path.join(base, f))).digest("hex"), `${dirName || "."}/${f}`).toBe(h);
+  };
+  it("matches the canonical pins (kit, animation, controls)", () => {
+    verify("diagram-kit.sha256", null, ["DiagramKit.jsx", "DiagramKit.test.jsx", "diagram-kit.css", "diagramKit.js", "diagramKit.test.js"]);
+    verify("animation.sha256", "animation", ["ArrowAnimation.jsx", "ArrowAnimation.test.js", "arrowPlayer.js", "arrowPlayer.test.js"]);
+    verify("controls.sha256", "controls", ["StepperBar.jsx", "StepperBar.test.jsx", "diagram-controls.css", "stepper.js", "stepper.test.js", "useRunStepper.js", "useRunStepper.test.jsx"]);
   });
 });

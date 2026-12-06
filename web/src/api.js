@@ -1,5 +1,13 @@
 import { workspaceFetch } from "./workspace";
 
+// POST /api/chat: one chat turn. Mock: the interpreter runs the flow. Real: the key-optional agent.
+export async function chat(payload) {
+  const r = await workspaceFetch("/api/chat", { method: "POST", body: JSON.stringify(payload) });
+  let body = {};
+  try { body = await r.json(); } catch { /* not JSON */ }
+  return { ok: r.ok, status: r.status, body };
+}
+
 export async function getJson(url) {
   const r = await workspaceFetch(url, { method: "GET" });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);

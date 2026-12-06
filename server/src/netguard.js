@@ -6,6 +6,17 @@ import dgram from 'node:dgram';
 import { isLoopbackHost } from './safety.js';
 
 let active = null;
+// The Real chat's one model origin is allowed for the duration of a turn (rule 31): a host on the
+// grace list is not recorded as an attempt while its counter is above zero. Mock never uses it.
+const grace = new Map();
+// Read-only view for tests: how many outbound attempts were recorded so far (0 when the guard is
+// not installed — nothing could have been recorded).
+export const netguard = () => ({ attempts: active ? active.attempts.slice() : [], count: active ? active.attempts.length : 0 });
+export function allowHost(host) {
+  grace.set(host, (grace.get(host) || 0) + 1);
+  return () => { const n = (grace.get(host) || 1) - 1; if (n <= 0) grace.delete(host); else grace.set(host, n); };
+}
+const graced = (h) => (grace.get(h) || 0) > 0;
 
 export function installNetguard() {
   if (active) return active;
@@ -19,7 +30,7 @@ export function installNetguard() {
   const savedResolvers = [];
   const blockedResolver = (label, name, target) => function guardedResolve(host, ...rest) {
     const h = String(host);
-    if (isLoopbackHost(h)) return target.apply(this, [host, ...rest]);
+    if (isLoopbackHost(h) || graced(h)) return target.apply(this, [host, ...rest]);
     attempts.push(`dns:${h}`);
     const err = new Error(`network blocked: ${h}`);
     const cb = rest.find((r) => typeof r === 'function');
@@ -44,13 +55,13 @@ export function installNetguard() {
   };
   net.Socket.prototype.connect = function guardedConnect(...args) {
     const host = hostOf(args);
-    if (!isLoopbackHost(host)) { attempts.push(`socket:${host}`); throw new Error(`network blocked: ${host}`); }
+    if (!isLoopbackHost(host) && !graced(host)) { attempts.push(`socket:${host}`); throw new Error(`network blocked: ${host}`); }
     return real.connect.apply(this, args);
   };
   dns.lookup = function guardedLookup(host, ...rest) {
     // listen() resolves its bind address through lookup. A wildcard bind (the container's DLB_BIND=0.0.0.0) is not outbound,
     // and connecting to it is still refused by the socket guard above, so only the lookup is allowed.
-    if (!isLoopbackHost(host) && host !== '0.0.0.0' && host !== '::') {
+    if (!isLoopbackHost(host) && host !== '0.0.0.0' && host !== '::' && !graced(host)) {
       attempts.push(`dns:${host}`);
       const cb = rest.find((r) => typeof r === 'function');
       return cb?.(new Error(`network blocked: ${host}`));
@@ -58,12 +69,12 @@ export function installNetguard() {
     return real.lookup.call(dns, host, ...rest);
   };
   dns.promises.lookup = async function guardedPromiseLookup(host, ...rest) {
-    if (!isLoopbackHost(host) && host !== '0.0.0.0' && host !== '::') { attempts.push(`dns:${host}`); throw new Error(`network blocked: ${host}`); }
+    if (!isLoopbackHost(host) && host !== '0.0.0.0' && host !== '::' && !graced(host)) { attempts.push(`dns:${host}`); throw new Error(`network blocked: ${host}`); }
     return real.plookup.call(dns.promises, host, ...rest);
   };
   globalThis.fetch = async function guardedFetch(input, init) {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-    if (!isLoopbackHost(url.hostname)) { attempts.push(`fetch:${url.hostname}`); throw new Error(`network blocked: ${url.hostname}`); }
+    if (!isLoopbackHost(url.hostname) && !graced(url.hostname)) { attempts.push(`fetch:${url.hostname}`); throw new Error(`network blocked: ${url.hostname}`); }
     return real.fetch(input, init);
   };
   dgram.Socket.prototype.send = function guardedSend(...args) {

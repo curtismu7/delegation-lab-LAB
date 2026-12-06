@@ -18,6 +18,7 @@ import {
 } from './delegation.js';
 import { buildHops, newTrace } from './trace.js';
 import { createWorkspaces, workspaceFrom } from './workspaces.js';
+import { mountChat } from './chatRoutes.js';
 import { mountShelfRoute } from './shelfLink.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -148,8 +149,12 @@ export function createApp({
     workspaces.resetWorkspace(ws);
     res.json({ reset: 'ok', workspace: ws });
   }));
+
+
   // The header "Shelf" button: GET /api/shelf. Before the 404 handler and outside the web-build check, so it answers without a build.
   mountShelfRoute(api, { env });
+  // The chat agent (rule 31): the presenter drives this lab's flow in words. Before the 404 handler.
+  mountChat(api, { getMode: modeFrom, env, workspaces, configFile });
   api.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use('/api', api);
   // Errors become short JSON. Express's default handler would send an HTML stack trace with absolute file paths.
