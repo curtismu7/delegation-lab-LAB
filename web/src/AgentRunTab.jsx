@@ -3,23 +3,26 @@
 // run's demo-hop/1 hops (consent → gateway → policy → tool) through the shared evidence views.
 // Mock mode's reply comes from the lab's own interpreter (no model); Real mode's agent may only
 // choose the use case — the verdict is always the engine's.
-import { useEffect, useMemo, useState } from "react";
+//
+// The agent column FLOATS on request: a draggable, resizable, pop-out-able panel (the shared
+// FloatingDialog, already vendored). Docked is the default two-column layout; Float turns the
+// column into a panel over the evidence, position and size remembered per visitor (storageKey).
+import { useEffect, useState } from "react";
 import AgentColumn from "./agent-run/AgentColumn.jsx";
 import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
 import AgentRunLayout from "./agent-run/AgentRunLayout.jsx";
 import useRevealedHops from "./agent-run/useRevealedHops.js";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
-import { Json, setJsonView } from "./components/JsonPane.jsx";
+import { Json } from "./components/JsonPane.jsx";
 import { chat } from "./api.js";
+import FloatingDialog from "./floating-dialog/FloatingDialog";
 
 // The reply is DERIVED from the run. Never write an answer the engine did not produce.
 const replyOf = (run) => {
   if (run.decision === "PERMIT") {
-    const dispatch = (run.hops || []).find((h) => h.label?.startsWith("PERMIT"));
     return { who: "Policy", outcome: "PERMIT", text: `Done — ${run.reason}. The tool ran fully attributable; the receipt is on the page.` };
   }
-  const denied = (run.hops || []).find((h) => /REJECTED|DENY|401/.test(h.response ?? ""));
   return { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: "DENY", text: `I could not complete that. ${run.reason}${run.stage === "gateway" ? " Nothing reached the policy." : ""}` };
 };
 
@@ -38,6 +41,7 @@ export default function AgentRunTab({ vertical = "airlines", resetSignal = 0, on
   const [turns, setTurns] = useState([]);
   const [selected, setSelected] = useState(null);
   const [chatError, setChatError] = useState("");
+  const [floating, setFloating] = useState(false);
   const live = useRevealedHops({ hops: run.hopsDemo, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]);
 
@@ -65,34 +69,56 @@ export default function AgentRunTab({ vertical = "airlines", resetSignal = 0, on
 
   const last = turns[turns.length - 1];
   const reply = live.done && run.hopsDemo.length ? { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: run.decision === "PERMIT" ? "PERMIT" : "DENY", text: `${run.decision === "PERMIT" ? "Done" : "I could not complete that"} — ${run.reason}` } : null;
-  const started = turns.length > 0;
+
+  const agentColumn = <AgentColumn
+    agent={{ initials: "AI", name: PERSONA.name, actingFor: `${PERSONA.user} · ${PERSONA.company}` }}
+    now={nowOf(live)}
+    status={live.playing || last?.working ? "running" : live.held ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
+    starter={{ title: `${PERSONA.name} at ${PERSONA.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
+    turns={turns}
+    scrollKey={last?.id}
+    chips={{ label: "What to type", items: STARTERS.map((p) => ({ id: p.id, text: p.text, stops: p.stops, onPick: () => say(p.text) })) }}
+    composer={{
+      kind: "chat", onSubmit: say, running: live.playing || !!last?.working, maxLength: 2000,
+      placeholder: "Type what the passenger would say",
+      suggestions: { label: "Other ways to ask", items: [
+        { id: "s1", text: "What trips do I have booked?" },
+        { id: "s2", text: "Pull up my SkyMiles profile" },
+        { id: "s3", text: "Refund my cancelled flight, $60000" },
+        { id: "s4", text: "Promote demoUser to the premium tier and try the refund again" },
+      ] },
+    }}
+  />;
+
+  // Floating: the same column inside a non-modal FloatingDialog — drag by the title bar, resize from
+  // any edge, pop out to its own window; position and size remembered (storageKey).
+  const agentSlot = floating
+    ? <FloatingDialog
+        isOpen onClose={() => setFloating(false)}
+        title={`Agent chat — ${PERSONA.name}`} ariaLabel="Agent chat"
+        placement="right" defaultWidth={430} defaultHeight={640} minWidth={320} minHeight={360}
+        noBackdrop footer={null} storageKey="dl.agent-chat.float" className="agentfloat-panel">
+        {agentColumn}
+      </FloatingDialog>
+    : agentColumn;
 
   return (
     <AgentRunLayout
-      agent={<AgentColumn
-        agent={{ initials: "AI", name: PERSONA.name, actingFor: `${PERSONA.user} · ${PERSONA.company}` }}
-        now={nowOf(live)}
-        status={live.playing || last?.working ? "running" : live.held ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
-        starter={{ title: `${PERSONA.name} at ${PERSONA.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
-        turns={turns}
-        scrollKey={last?.id}
-        chips={{ label: "What to type", items: STARTERS.map((p) => ({ id: p.id, text: p.text, stops: p.stops, onPick: () => say(p.text) })) }}
-        composer={{
-          kind: "chat", onSubmit: say, running: live.playing || !!last?.working, maxLength: 2000,
-          placeholder: "Type what the passenger would say",
-          suggestions: { label: "Other ways to ask", items: [
-            { id: "s1", text: "What trips do I have booked?" },
-            { id: "s2", text: "Pull up my SkyMiles profile" },
-            { id: "s3", text: "Refund my cancelled flight, $60000" },
-            { id: "s4", text: "Promote demoUser to the premium tier and try the refund again" },
-          ] },
-        }}
-      />}
+      agent={agentSlot}
       evidence={<EvidenceColumn
         hops={run.hopsDemo} shown={live.shown} started={live.revealed > 0} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
         working={live.playing} JsonView={Json} graph={null}
         decision={reply && { outcome: reply.outcome, text: reply.text }}>
         {chatError && <p className="app-error" role="alert" data-testid="chat-error">{chatError}</p>}
+        <p className="agentfloat-row">
+          <button type="button" className="agentfloat-toggle" data-testid="agent-float-toggle" aria-pressed={floating}
+            onClick={() => setFloating((f) => !f)}>
+            {floating ? "Dock the agent" : "Float the agent"}
+          </button>
+          <span className="muted agentfloat-hint" data-testid="agent-float-hint">
+            {floating ? "Drag the title bar, resize from any edge, or pop the chat out to its own window." : "Float the chat to keep it beside the evidence while you read."}
+          </span>
+        </p>
       </EvidenceColumn>} />
   );
 }

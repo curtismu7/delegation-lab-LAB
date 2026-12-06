@@ -117,3 +117,11 @@ details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size
 .shelf-link:hover { background: var(--th-bg-hover); border-color: var(--th-accent); }
 /* The vendored ReturnLink uses the shared token names; map them to this app's tokens, for the return link only. */
 .return-link { --border: var(--th-border-strong); --surface: var(--th-bg-card); --text: var(--th-text); --focus: var(--th-status-info); }
+
+/* Floating agent column (2026-12-06): the chat as a draggable, resizable, pop-out panel. Tokens only. */
+.agentfloat-row { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; margin: 0.5rem 0 0; }
+.agentfloat-toggle { border: 1px solid var(--border, var(--muted)); border-radius: 8px; background: var(--control-bg, transparent); color: var(--text); padding: 0.35rem 0.75rem; font-size: 0.85rem; cursor: pointer; }
+.agentfloat-toggle[aria-pressed="true"] { border-color: var(--status-ok, var(--accent, var(--muted))); }
+.agentfloat-hint { font-size: 0.8rem; }
+.agentfloat-panel .agentcol { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.agentfloat-panel .agentcol__scroll, .agentfloat-panel .chat-agent__log { flex: 1 1 auto; min-height: 0; }
