@@ -16,12 +16,13 @@ const DEMO_USER = 'demoUser';
 
 // The lab's ONE tool for the Real loop. It is built per request: req.workspaceId is closed over
 // because the vendored agent loop deliberately calls run(args) without a request context.
-function buildRunTool({ workspaces, cast, workspaceId, runToolOverride }) {
+function buildRunTool({ workspaces, cast, workspaceId }) {
   return {
     name: 'run_delegation_flow',
     description: 'Run this lab\'s delegation flow: consent mints a mock delegated token (sub=user, act=agent), the gateway validates the chain, then policy decides by group, tier and record owner. Returns the decision, stage and reason.',
     input_schema: {
       type: 'object',
+      required: ['tool'],
       properties: {
         tool: { type: 'string', description: `One of: ${cast.castReadTool}, ${cast.castSensitiveTool}, ${cast.castWriteTool}, ${cast.castOwnerTool}` },
         amount: { type: 'number', description: 'The amount in USD for a money tool; omit for a read' },
@@ -60,7 +61,7 @@ function buildRunTool({ workspaces, cast, workspaceId, runToolOverride }) {
   };
 }
 
-export function mountChat(app, { getMode, env = process.env, workspaces, configFile, workspaceFrom, sdk, runToolOverride } = {}) {
+export function mountChat(app, { getMode, env = process.env, workspaces, configFile, workspaceFrom, sdk } = {}) {
   const castFor = (req) => loadCast(configFile, req?.query?.vertical);
   app.get('/chat/meta', (req, res) => {
     const cfg = agentConfig(env, { envPrefix: 'AI' });
@@ -83,7 +84,7 @@ export function mountChat(app, { getMode, env = process.env, workspaces, configF
     try {
       const out = await agentTurn(
         { message: b.message, history: b.history },
-        { env, envPrefix: 'AI', runTool: buildRunTool({ workspaces, cast: castFor(req), workspaceId, runToolOverride }), system: [
+        { env, envPrefix: 'AI', runTool: buildRunTool({ workspaces, cast: castFor(req), workspaceId }), system: [
           'You are the passenger-chat-agent in a live demo of Delegation Lab: an AI agent at an airline acts for a consenting passenger, and the gateway + policy decide what that agent may do.',
           'You have one tool: run_delegation_flow — it mints a mock delegated token and runs the lab\'s real gateway + policy checks (actor allow-list, UC9 group gate, UC21 tier ceiling and premium-only tools).',
           'When the user asks for something, call the tool with the matching tool/amount/user and report the decision, stage and reason EXACTLY as returned. Never claim a check the lab did not run.',
@@ -93,7 +94,6 @@ export function mountChat(app, { getMode, env = process.env, workspaces, configF
           'Answer in two or three short sentences of plain text, without markdown.',
         ].join(' '), ...(sdk ? { sdk } : {}) },
       );
-      if (runToolOverride) return await runToolOverride({ steps: out.steps });
       const run = [...out.steps].reverse().find((step) => step.run)?.run;
       res.json({ mode: 'real', reply: out.reply, steps: out.steps, ...(run ? { run } : {}), ...(out.stopped ? { stopped: out.stopped } : {}) });
     } catch (e) {

@@ -9,10 +9,13 @@ const error = (status, code, message) => Object.assign(new Error(message), { sta
 const resultFor = (run, mode) => ({ ...run, hopsDemo: hopsOf(run, { mode }) });
 const groupsFor = (state, user) => (state.directory.groupsOf(user));
 const tierFor = (groups) => groups.includes(PREMIUM_GROUP) ? 'Premium' : DEFAULT_TIER;
+const authorizedActorsFor = (cast) => [...new Set([cast.castClientId, 'demo-agent', 'passenger-chat-agent'])];
 
 export function evaluateForUser(workspaces, workspaceId, { token, tool, amount = null, forUser = null, cast, traceParent = null, mode = 'mock', now = Date.now } = {}) {
   const state = workspaces.state(workspaceId);
   const directory = state.directory;
+  // validateToken permits act:null for non-delegated calls; a relayed owner hold requires delegation.
+  if (token?.act == null) throw error(401, 'invalid_act', 'A relayed owner hold requires a delegated act claim.');
   const groups = groupsFor(state, token.sub);
   const verdict = evaluatePolicy({ token, groups, tool, amount, forUser, directory });
   if (verdict.decision !== 'HOLD') {
@@ -42,7 +45,7 @@ export function evaluateForUser(workspaces, workspaceId, { token, tool, amount =
     requestedBy: token.sub, hold: { id: hold.id, owner }, traceId: hold.traceId, hops, token: { sub: token.sub, act: token.act, aud: token.aud } }, mode);
 }
 
-export function answerForUser(workspaces, workspaceId, { id, approve, as, cast, mode = 'mock' } = {}) {
+export function answerForUser(workspaces, workspaceId, { id, approve, as, cast, mode = 'mock', now = Date.now } = {}) {
   const state = workspaces.state(workspaceId);
   const hold = state.hold;
   if (!hold || hold.id !== id) throw error(404, 'no_such_hold', 'No pending hold has that id in this workspace.');
@@ -51,7 +54,7 @@ export function answerForUser(workspaces, workspaceId, { id, approve, as, cast, 
   const groups = groupsFor(state, hold.requester);
   const tier = tierFor(groups);
   // Approval is not a cached permit: re-read the directory and validate the requester again.
-  const gate = approve ? validateToken(token, { authorizedActors: [hold.actor], upstreamAudiences: ['mcp-weather.internal'], now: () => Date.now() }) : null;
+  const gate = approve ? validateToken(token, { authorizedActors: authorizedActorsFor(cast), upstreamAudiences: ['mcp-weather.internal'], now }) : null;
   const current = approve && gate.valid
     ? evaluatePolicy({ token, groups, tool: hold.tool, amount: hold.amount, forUser: hold.owner, directory: state.directory }) : null;
   const stillAllowed = current?.decision === 'HOLD' && current.owner === hold.owner;

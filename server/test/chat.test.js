@@ -138,7 +138,7 @@ test('real with a key: meta reports configured + model, and never the key itself
 });
 
 test('AC7: Mock chat shares the workspace hold with the page, for both owner answers', async () => {
-  for (const [verb, decision] of [['approves', 'PERMIT'], ['declines', 'DENY']]) {
+  for (const [verb, decision] of [['approves', 'PERMIT'], ['approves.', 'PERMIT'], ['approved', 'PERMIT'], ['declines', 'DENY']]) {
     await withServer(async (base) => {
       const headers = { 'content-type': 'application/json', origin: base, 'x-workspace': 'chat-relayed' };
       const postWs = async (path, body) => {
@@ -162,6 +162,23 @@ test('AC7: Mock chat shares the workspace hold with the page, for both owner ans
       assert.equal(pageAnswer.json.decision, 'PERMIT', 'page and chat answer the same workspace hold');
     });
   }
+});
+
+test('Mock Reset while held never records owner confirmation', async () => {
+  await withServer(async (base) => {
+    const headers = { 'content-type': 'application/json', origin: base, 'x-workspace': 'mock-reset-held' };
+    const postWs = async (path, body) => {
+      const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+      return { status: r.status, json: await r.json() };
+    };
+    const held = await postWs('/api/chat', { message: "Change my companion's meal request to vegetarian" });
+    assert.equal(held.json.run.decision, 'HOLD');
+    const reset = await postWs('/api/chat', { message: 'reset' });
+    assert.match(reset.json.reply, /DENY reset_while_held/);
+    const runs = await (await fetch(`${base}/api/runs`, { headers: { 'x-workspace': 'mock-reset-held' } })).json();
+    assert.equal(runs.runs.at(-1).code, 'reset_while_held');
+    assert.equal(Object.hasOwn(runs.runs.at(-1), 'confirmedBy'), false);
+  });
 });
 
 test('chat naming premiumUser does not promote them or change page scenario 5 in that workspace', async () => {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withServer } from './helpers.js';
 import { createDirectory, evaluatePolicy, LIMITS } from '../src/delegation.js';
+import { createWorkspaces } from '../src/workspaces.js';
 import { VERTICALS } from '../src/cast.js';
 import { hopsOf } from '../src/hopsOf.js';
 import { validateHop } from '../src/vendor/hopDetail.mjs';
@@ -54,6 +55,7 @@ test('AC2-5: one owner-only hold approves or declines, with attributable runs an
       const heldHops = hopsOf(held.json);
       assert.deepEqual(heldHops.slice(-2).map((h) => h.kind), ['tool-held', 'ciba-authorize']);
       assert.equal(heldHops.find((h) => h.kind === 'tool-held').verdict, 'held');
+      assert.equal(heldHops.find((h) => h.kind === 'policy-check' && h.response.body.startsWith('HOLD')).verdict, 'held', 'a policy HOLD is held, not skipped');
       for (const hop of heldHops) assert.deepEqual(validateHop(hop, catalog), [], hop.kind);
 
       const notOwner = await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'demoUser' });
@@ -131,6 +133,41 @@ test('D5 approval revalidates requester policy; a lost group denies instead of p
   });
 });
 
+test('D5 approval keeps the original token expiry and revalidates the lab actor allow-list', async () => {
+  const workspaces = createWorkspaces({ makeDirectory: () => createDirectory({ members: ['demoUser', 'premiumUser', 'companionUser'] }) });
+  const clock = { at: Date.parse('2026-12-07T12:00:00Z') };
+  const originalNow = Date.now;
+  Date.now = () => clock.at;
+  try {
+    await withServer(async (base) => {
+      const consent = await post(base, '/api/consent', { user: 'demoUser' });
+      const held = await relay(base, 'relayed', consent.json.token);
+      assert.equal(held.status, 202);
+      clock.at += 601_000;
+      const expired = await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'companionUser' });
+      assert.equal(expired.json.decision, 'DENY');
+      assert.equal(expired.json.code, 'token_expired');
+      assert.equal(expired.json.hopsDemo.some((hop) => hop.kind === 'tool-dispatched'), false);
+      assert.equal((await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'companionUser' })).status, 404);
+    }, { workspaces });
+  } finally { Date.now = originalNow; }
+  await withServer(async (base) => {
+    const held = await post(base, '/api/tool', { token: (await consent(base, 'actor-revalidation')).json.token, tool: VERTICALS.airlines.castOwnerTool, forUser: 'companionUser' }, 'actor-revalidation');
+    assert.equal(held.status, 202);
+    // Simulate state captured before a gateway actor-list tightening, without a production override.
+    assert.ok(workspaces.state('actor-revalidation').hold, 'the captured hold belongs to the isolated test workspace');
+    workspaces.state('actor-revalidation').hold.actor = 'rogue-other-agent';
+    const answered = await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'companionUser' }, 'actor-revalidation');
+    assert.equal(answered.json.decision, 'DENY');
+    assert.equal(answered.json.code, 'unauthorized_actor');
+    assert.equal(answered.json.hopsDemo.some((hop) => hop.kind === 'tool-dispatched'), false);
+    const missingDelegation = { ...(await consent(base, 'missing-act')).json.token, act: null };
+    const rejected = await relay(base, 'missing-act', missingDelegation);
+    assert.equal(rejected.status, 401);
+    assert.equal(rejected.json.error, 'invalid_act');
+  }, { workspaces });
+});
+
 test('AC6: scenario 8 is HOLD then PERMIT and labels its rule inferred', async () => {
   await withServer(async (base) => {
     const story = await (await fetch(`${base}/api/scenarios`)).json();
@@ -150,6 +187,7 @@ test('D6: Reset denies a pending hold before clearing it; an empty reset stays e
     const runs = await (await fetch(`${base}/api/runs`, { headers: { 'x-workspace': 'relayed' } })).json();
     assert.equal(runs.runs.at(-1).code, 'reset_while_held');
     assert.equal(runs.runs.at(-1).decision, 'DENY');
+    assert.equal(Object.hasOwn(runs.runs.at(-1), 'confirmedBy'), false, 'Reset is not owner confirmation');
     assert.equal((await post(base, '/api/hold/made-up', { approve: true, as: 'companionUser' })).status, 404);
     await post(base, '/api/reset', {});
     const empty = await (await fetch(`${base}/api/runs`, { headers: { 'x-workspace': 'other' } })).json();

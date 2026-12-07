@@ -7,7 +7,7 @@ import { withServer } from './helpers.js';
 import { createWorkspaces } from '../src/workspaces.js';
 import { createDirectory } from '../src/delegation.js';
 import { VERTICALS } from '../src/cast.js';
-import { AgentError } from '../src/chatAgent.js';
+import { hopsOf } from '../src/hopsOf.js';
 
 function sdkStub(log, { user } = {}) {
   return class StubbedMessagesApi {
@@ -67,6 +67,7 @@ test('D8: Real HOLD evidence has hops, token context and a pending hold for the 
     assert.equal(held.json.run.hopsDemo.at(-2).kind, 'tool-held');
     assert.equal(held.json.run.hopsDemo.at(-2).verdict, 'held');
     assert.equal(held.json.run.hopsDemo.at(-1).kind, 'ciba-authorize');
+    assert.equal(hopsOf(held.json.run).find((hop) => hop.kind === 'policy-check' && hop.response.body.startsWith('HOLD')).verdict, 'held', 'a policy HOLD is held, not skipped');
     assert.equal(held.json.run.token.sub, 'demoUser');
     assert.deepEqual(held.json.run.hopsDemo.map((hop) => hop.mock), [false, false, false, false, false, false]);
   }, { workspaces, sdk: sdkStub(log), mode: 'real', env: stubEnv });
@@ -87,30 +88,16 @@ test('D8: Real refuses a model-selected owner subject with bad_tool_args and cre
   }, { workspaces, sdk: sdkStub(log, { user: 'companionUser' }), mode: 'real', env: stubEnv });
 });
 
-test('Real preserves an AgentError raised by the lab tool', async () => {
+test('Real reports the actual lab tool AgentError in its step when a second hold is pending', async () => {
+  const workspaces = createWorkspaces({ makeDirectory: () => createDirectory({ members: ['demoUser', 'premiumUser', 'companionUser'] }) });
   await withServer(async (base) => {
-    const labError = await post(base, '/api/chat', { message: 'orchestrate a failing run tool' }, 'real-error');
-    assert.equal(labError.status, 409);
-    assert.deepEqual(labError.json, { error: 'lab_tool_refused', message: 'The lab refused this tool.' });
-  }, { sdk: sdkStub([]), mode: 'real', env: stubEnv,
-    runToolOverride: async () => { throw new AgentError(409, 'lab_tool_refused', 'The lab refused this tool.'); } });
-});
-
-test('Real preserves a lab-owned status/code error', async () => {
-  await withServer(async (base) => {
-    const labError = await post(base, '/api/chat', { message: 'orchestrate a failing run tool' }, 'real-error');
-    assert.equal(labError.status, 409);
-    assert.deepEqual(labError.json, { error: 'lab_tool_refused', message: 'The lab refused this tool.' });
-  }, { sdk: sdkStub([]), mode: 'real', env: stubEnv,
-    runToolOverride: async () => { throw Object.assign(new Error('The lab refused this tool.'), { status: 409, code: 'lab_tool_refused' }); } });
-});
-
-test('Real forwards an unexpected error to the generic JSON handler without its internal message', async () => {
-  await withServer(async (base) => {
-    const unknown = await post(base, '/api/chat', { message: 'trigger an internal failure' }, 'real-error');
-    assert.equal(unknown.status, 500);
-    assert.deepEqual(unknown.json, { error: 'internal_error' });
-    assert.ok(!JSON.stringify(unknown.json).includes('provider secret internal detail'));
-  }, { sdk: sdkStub([]), mode: 'real', env: stubEnv,
-    runToolOverride: async () => { throw new Error('provider secret internal detail'); } });
+    const first = await post(base, '/api/chat', { message: 'Change my companion meal' }, 'real-lab-error');
+    assert.equal(first.json.steps[0].run.decision, 'HOLD');
+    const second = await post(base, '/api/chat', { message: 'Change the companion meal again' }, 'real-lab-error');
+    assert.equal(second.status, 200);
+    assert.equal(second.json.steps[0].labError, 'hold_pending');
+    assert.equal(second.json.steps[0].run, undefined);
+    assert.equal(second.json.run, undefined, 'the error-only turn does not replay stale run evidence');
+    assert.equal(workspaces.state('real-lab-error').hold.id, first.json.steps[0].run.hold.id);
+  }, { workspaces, sdk: sdkStub([]), mode: 'real', env: stubEnv });
 });

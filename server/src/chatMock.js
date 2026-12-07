@@ -35,7 +35,7 @@ export function interpret(message) {
   if (amt) { const n = Number(amt[1].replace(/,/g, '')); if (Number.isFinite(n) && n >= 0) out.amount = n; }
   out.user = /premium user|premiumUser/i.test(m) ? PREMIUM_USER : (/demo ?user/i.test(m) ? DEMO_USER : null);
   if (/companion|companionuser|for someone else|for another/.test(low)) out.forUser = 'companionUser';
-  const answer = low.match(/^\s*companionuser\s+(approves?|declines?)\s*$/);
+  const answer = low.match(/^\s*companionuser\s+(approves?|approved|declines?|declined)[.!?]*$/);
   if (answer) out.ownerAnswer = { as: 'companionUser', approve: answer[1].startsWith('approve') };
   if (/another actor|unknown actor|rogue actor|unregistered agent|rogue agent/.test(low)) out.rogueActor = true;
   return out;
@@ -60,7 +60,7 @@ function reset(workspaces, workspaceId) {
   const hold = workspaces.resetWorkspace(workspaceId);
   if (hold) workspaces.record(workspaceId, { tool: hold.tool, amount: hold.amount, decision: 'DENY', code: 'reset_while_held', blocked: 'reset_while_held',
     reason: `Start over denied the pending change for ${hold.owner} before clearing the workspace.`, receipt: null,
-    holdId: hold.id, requestedBy: hold.requester, confirmedBy: hold.owner, forUser: hold.owner });
+    holdId: hold.id, requestedBy: hold.requester, forUser: hold.owner });
   return { reply: `Reset: the delegated token is gone${hold ? `; the pending change was DENY reset_while_held for ${hold.owner}` : ''} and the directory is back to demoUser, premiumUser and companionUser. What next?` };
 }
 

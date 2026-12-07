@@ -34,7 +34,7 @@ export function createApp({
   health = createHealth(), configFile = CONFIG, hosted = false,
   workspaces,
   directory = createDirectory({ members: ['demoUser', 'premiumUser', 'companionUser'] }),
-  env = process.env, sdk, mode, runToolOverride,
+  env = process.env, sdk, mode,
 } = {}) {
   const store = workspaces ?? createWorkspaces({ makeDirectory: () => directory.reset() });
   const app = express();
@@ -167,7 +167,7 @@ export function createApp({
     resetTurn(ws);
     if (hold) store.record(ws, { tool: hold.tool, amount: hold.amount, decision: 'DENY', code: 'reset_while_held', blocked: 'reset_while_held',
       reason: `Start over denied the pending change for ${hold.owner} before clearing the workspace.`, receipt: null,
-      holdId: hold.id, requestedBy: hold.requester, confirmedBy: hold.owner, forUser: hold.owner });
+      holdId: hold.id, requestedBy: hold.requester, forUser: hold.owner });
     res.json({ reset: 'ok', workspace: ws });
   }));
 
@@ -175,7 +175,7 @@ export function createApp({
   // The header "Shelf" button: GET /api/shelf. Before the 404 handler and outside the web-build check, so it answers without a build.
   mountShelfRoute(api, { env });
   // The chat agent (rule 31): the presenter drives this lab's flow in words. Before the 404 handler.
-  mountChat(api, { getMode: () => mode ?? modeFrom(env), env, workspaces: store, configFile, workspaceFrom, sdk, runToolOverride });
+  mountChat(api, { getMode: () => mode ?? modeFrom(env), env, workspaces: store, configFile, workspaceFrom, sdk });
   api.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use('/api', api);
   // Errors become short JSON. Express's default handler would send an HTML stack trace with absolute file paths.

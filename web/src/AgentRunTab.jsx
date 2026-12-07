@@ -43,6 +43,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const persona = { name: cast?.castAgentId || "passenger-chat-agent", user: "the passenger", company: cast?.castBrand || AIRLINE.name };
   const [run, setRun] = useState({ hops: [], hopsDemo: [], key: 0 });
   const [turns, setTurns] = useState([]);
+  const [holdTurnId, setHoldTurnId] = useState(null);
   const [selected, setSelected] = useState(null);
   const [chatError, setChatError] = useState("");
   const [floating, setFloating] = useState(false);
@@ -55,6 +56,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
     if (!resetSignal) return undefined;
     setRun({ hops: [], hopsDemo: [], key: 0 });
     setTurns([]);
+    setHoldTurnId(null);
     setSelected(null);
     setAnswering(false);
     getJson("/api/runs").then((body) => { if (current) setRecord(body.runs?.at(-1) ?? null); }).catch(() => {});
@@ -63,6 +65,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
 
   const showRun = (r0, id) => {
     setRun((r) => ({ hops: r0.hops ?? [], hopsDemo: r0.hopsDemo ?? [], key: r.key + 1, decision: r0.decision, stage: r0.stage, reason: r0.reason, hold: r0.hold, code: r0.code, requestedBy: r0.requestedBy, confirmedBy: r0.confirmedBy }));
+    setHoldTurnId(r0.decision === "HOLD" ? id : null);
     const governance = r0.confirmedBy && r0.decision === "PERMIT" ? { ...governanceOf(r0.hopsDemo ?? []), outcome: "PERMIT" } : governanceOf(r0.hopsDemo ?? []);
     setTurns((t) => t.map((x) => (x.id === id ? { id, you: x.you, ...replyOf(r0), governance: governance ? { ...governance, text: governance.text.replace(/: (HOLD|PERMIT|DENY|ERROR)( |$)/, `: ${governance.outcome}$2`) } : null } : x)));
     if (r0.decision === "HOLD" || r0.requestedBy) {
@@ -83,8 +86,11 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
         setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, who: "Agent", text: res.body?.message || "The chat failed." } : x)));
         return;
       }
-      const r0 = res.body?.run ?? {};
-      showRun(r0, id);
+      if (!res.body?.run) {
+        setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, who: "Agent", text: res.body?.reply || "(no reply returned)" } : x)));
+        return;
+      }
+      showRun(res.body.run, id);
     } catch {
       setChatError("The chat could not reach this lab's server.");
       setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, who: "Agent", text: "The chat could not reach the server." } : x)));
@@ -92,7 +98,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   };
 
   const answer = async (approve) => {
-    const id = last?.id;
+    const id = holdTurnId;
     const owner = run.hold?.owner;
     if (!id || !run.hold?.id || !owner || answering) return;
     setAnswering(true);
@@ -118,23 +124,24 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const evidence = ownerAnswered
     ? { ...live, shown: run.hopsDemo, revealed: run.hopsDemo.length, playing: false, held: false, done: run.hopsDemo.length > 0, last: run.hopsDemo.at(-1) ?? null }
     : live;
-  const holdPending = run.decision === "HOLD" && run.hold && last?.outcome === "HOLD";
+  const holdPending = run.decision === "HOLD" && run.hold && holdTurnId !== null && turns.some((turn) => turn.id === holdTurnId && turn.outcome === "HOLD");
   const reply = (live.done || live.held || ownerAnswered) && run.hopsDemo.length ? { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: run.decision, text: run.decision === "PERMIT" ? `Done — ${run.reason}` : run.decision === "HOLD" ? `Waiting for ${run.hold?.owner} to confirm on their own device (simulated).` : `I could not complete that — ${run.reason}` } : null;
-  const turnsWithCard = holdPending ? turns.map((turn, i) => i === turns.length - 1 ? { ...turn, extra: <section className="approval owner-approval" data-testid="owner-approval" aria-label="Owner confirmation">
+  const ownerCard = holdPending ? <section className="approval owner-approval" data-testid="owner-approval" aria-label="Owner confirmation">
     <p><strong>Simulated owner device</strong></p>
     <p>Requested by {run.requestedBy}. The change is held for {run.hold.owner}; neither the requester nor the agent can confirm it.</p>
     <div className="approval__actions" role="group" aria-label="Owner response">
       <button type="button" className="primary" disabled={answering} onClick={() => answer(true)}>Approve as {run.hold.owner}</button>
       <button type="button" disabled={answering} onClick={() => answer(false)}>Decline as {run.hold.owner}</button>
     </div>
-  </section> } : turn) : turns;
+  </section> : null;
 
   const agentColumn = <AgentColumn
     agent={{ initials: "AI", name: persona.name, actingFor: `${persona.user} · ${persona.company}` }}
     now={nowOf(evidence)}
     status={evidence.playing || last?.working ? "running" : evidence.held ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
     starter={{ title: `${persona.name} at ${persona.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
-    turns={turnsWithCard}
+    turns={turns}
+    foot={ownerCard}
     scrollKey={last?.id}
     chips={{ label: "What to type", items: STARTERS.map((p) => ({ id: p.id, text: p.text, stops: p.stops, onPick: () => say(p.text) })) }}
     composer={{

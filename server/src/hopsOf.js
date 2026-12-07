@@ -14,7 +14,7 @@ const parse = (text, fallback) => {
 };
 
 function verdictFor(hop, result) {
-  if (/HELD:/.test(hop.response)) return 'held';
+  if (/HELD:|^HOLD(?:\n|$)/.test(hop.response)) return 'held';
   // An answered owner request is complete, not a cached permit: approval can still fail revalidation.
   if (/WAITING:/.test(hop.response)) return result.confirmedBy ? 'ok' : 'held';
   if (/DECLINED/.test(hop.response)) return 'deny';

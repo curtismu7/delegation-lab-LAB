@@ -82,6 +82,24 @@ describe("scenario 8 owner confirmation", () => {
     expect(screen.getAllByText(/Ask companionUser/).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["the model's text answer", "I cannot approve this for the owner; companionUser must respond."],
+    ["a hold_pending error answer", "Another owner confirmation is already waiting."],
+  ])("A run-less response (%s) keeps the held run and owner card", async (_case, reply) => {
+    await setup(true);
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ mode: "real", reply, steps: [] }) });
+      return Promise.reject(new Error(`unexpected ${url}`));
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message the agent" }), { target: { value: "Approve it for them" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent(reply));
+    expect(screen.getByTestId("owner-approval")).toBeVisible();
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("WAITING FOR APPROVAL");
+    expect(screen.getByTestId("run-record")).toHaveTextContent("Requested bydemoUser");
+    expect(screen.getAllByTestId("turn-answer-text").at(-1)).not.toHaveTextContent("undefined");
+  });
+
   it("Approval after requester-group removal completes DENY evidence and updates the run record", async () => {
     const revoked = {
       ...HELD, decision: "DENY", stage: "policy", code: "group_entitlement",
