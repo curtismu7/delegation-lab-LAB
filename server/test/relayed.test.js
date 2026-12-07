@@ -18,7 +18,10 @@ test('AC1/D3: owner holds a relayed change, permits their own, and cleans owner 
   assert.equal(owner(undefined).decision, 'PERMIT');
   assert.equal(owner('\u0001companionUser\u007f').owner, 'companionUser');
   assert.equal(owner(`demoUser${'x'.repeat(LIMITS.clientId)}`).code, 'unknown_owner');
-  for (const pack of Object.values(VERTICALS)) assert.equal(typeof pack.castOwnerTool, 'string');
+  for (const pack of Object.values(VERTICALS)) {
+    assert.equal(typeof pack.castOwnerTool, 'string');
+    assert.equal(evaluatePolicy({ token: { sub: 'demoUser' }, groups: ['privileged'], tool: pack.castOwnerTool, forUser: 'companionUser', directory }).decision, 'HOLD', `${pack.castOwnerTool} must be an owner-confirmed tool`);
+  }
 });
 
 test('D3 unhappy paths: unknown owner, group gate first, tier ceiling first', () => {
@@ -104,6 +107,27 @@ test('D3 API unhappy paths: rogue, unknown owner and group denial never create a
     assert.equal((await relay(base, 'relayed', c.token)).json.code, 'group_entitlement');
     const ok = await post(base, '/api/hold/anything', { approve: true, as: 'companionUser' });
     assert.equal(ok.status, 404);
+  });
+});
+
+test('D5 approval revalidates requester policy; a lost group denies instead of permitting', async () => {
+  await withServer(async (base) => {
+    const held = await relay(base);
+    await post(base, '/api/directory/flip', { user: 'demoUser', inGroup: false });
+    const answered = await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'companionUser' });
+    assert.equal(answered.json.decision, 'DENY');
+    assert.equal(answered.json.ok, false);
+    assert.equal(answered.json.code, 'group_entitlement');
+    assert.equal(answered.json.confirmedBy, 'companionUser');
+    assert.equal(answered.json.groups.includes('privileged'), false);
+    const finalHop = answered.json.hopsDemo.at(-1);
+    assert.equal(finalHop.kind, 'tool-refused');
+    assert.equal(finalHop.verdict, 'deny');
+    assert.equal(answered.json.hopsDemo.some((hop) => hop.kind === 'tool-dispatched'), false, 'a denied revalidation never records dispatch');
+    assert.deepEqual(answered.json.hopsDemo.slice(-2).map((hop) => hop.verdict), ['deny', 'deny'], 'the owner answer and revalidated result both deny');
+    assert.equal((await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'companionUser' })).status, 404);
+    const runs = await (await fetch(`${base}/api/runs`, { headers: { 'x-workspace': 'relayed' } })).json();
+    assert.equal(runs.runs.at(-1).code, 'group_entitlement');
   });
 });
 

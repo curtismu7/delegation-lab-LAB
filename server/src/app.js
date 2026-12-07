@@ -34,7 +34,7 @@ export function createApp({
   health = createHealth(), configFile = CONFIG, hosted = false,
   workspaces,
   directory = createDirectory({ members: ['demoUser', 'premiumUser', 'companionUser'] }),
-  env = process.env, sdk, mode,
+  env = process.env, sdk, mode, runToolOverride,
 } = {}) {
   const store = workspaces ?? createWorkspaces({ makeDirectory: () => directory.reset() });
   const app = express();
@@ -175,17 +175,19 @@ export function createApp({
   // The header "Shelf" button: GET /api/shelf. Before the 404 handler and outside the web-build check, so it answers without a build.
   mountShelfRoute(api, { env });
   // The chat agent (rule 31): the presenter drives this lab's flow in words. Before the 404 handler.
-  mountChat(api, { getMode: () => mode ?? modeFrom(env), env, workspaces: store, configFile, workspaceFrom, sdk });
+  mountChat(api, { getMode: () => mode ?? modeFrom(env), env, workspaces: store, configFile, workspaceFrom, sdk, runToolOverride });
   api.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use('/api', api);
   // Errors become short JSON. Express's default handler would send an HTML stack trace with absolute file paths.
-  // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
+  // Express Router 4 skips remaining non-error middleware after next(err), so this handler is shared below too.
+  const errorHandler = (err, _req, res, _next) => {
     const status = Number(err?.status || err?.statusCode);
     if (status === 413) return res.status(413).json({ error: 'payload_too_large' });
     if (status >= 400 && status < 500) return res.status(status).json({ error: 'bad_request' });
     return res.status(500).json({ error: 'internal_error' });
-  });
+  };
+  api.use(errorHandler);
+  app.use(errorHandler);
 
   if (fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
     app.use(express.static(WEB_DIST));

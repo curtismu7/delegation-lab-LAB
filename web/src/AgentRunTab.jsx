@@ -49,7 +49,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const [answering, setAnswering] = useState(false);
   const [record, setRecord] = useState(null);
   const live = useRevealedHops({ hops: run.hopsDemo, runKey: run.key });
-  useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]);
+  useEffect(() => { if (live.last) setSelected(run.confirmedBy ? run.hopsDemo.at(-1)?.n : live.last.n); }, [live.revealed, run.key, run.confirmedBy, run.hopsDemo]);
   useEffect(() => {
     let current = true;
     if (!resetSignal) return undefined;
@@ -63,8 +63,9 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
 
   const showRun = (r0, id) => {
     setRun((r) => ({ hops: r0.hops ?? [], hopsDemo: r0.hopsDemo ?? [], key: r.key + 1, decision: r0.decision, stage: r0.stage, reason: r0.reason, hold: r0.hold, code: r0.code, requestedBy: r0.requestedBy, confirmedBy: r0.confirmedBy }));
-    setTurns((t) => t.map((x) => (x.id === id ? { id, you: x.you, ...replyOf(r0), governance: governanceOf(r0.hopsDemo ?? []) } : x)));
-    if (r0.decision === "HOLD" || r0.code === "owner_confirmed" || r0.code === "owner_declined") {
+    const governance = r0.confirmedBy && r0.decision === "PERMIT" ? { ...governanceOf(r0.hopsDemo ?? []), outcome: "PERMIT" } : governanceOf(r0.hopsDemo ?? []);
+    setTurns((t) => t.map((x) => (x.id === id ? { id, you: x.you, ...replyOf(r0), governance: governance ? { ...governance, text: governance.text.replace(/: (HOLD|PERMIT|DENY|ERROR)( |$)/, `: ${governance.outcome}$2`) } : null } : x)));
+    if (r0.decision === "HOLD" || r0.requestedBy) {
       setRecord({ decision: r0.decision, code: r0.code, reason: r0.reason, requestedBy: r0.requestedBy, confirmedBy: r0.confirmedBy });
     }
     onRun?.(r0);
@@ -111,7 +112,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   };
 
   const last = turns[turns.length - 1];
-  const ownerAnswered = run.code === "owner_confirmed" || run.code === "owner_declined";
+  const ownerAnswered = Boolean(run.confirmedBy);
   // tool-held remains held in the historical evidence. Once the owner answers, that earlier hold
   // must not stop the shared reveal at step 5: show the completed chain through its final dispatch/refusal.
   const evidence = ownerAnswered

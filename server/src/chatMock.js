@@ -76,7 +76,8 @@ export function mockTurn({ message, history, workspaces, workspaceId = 'default'
   if (/^\s*(help|what can|how do|commands?)\b/i.test(trimmed)) {
     return { reply: [
       'I run this lab\'s delegation flow for you — consent mints the delegated token, then the gateway and policy decide, exactly like the page\'s Run.',
-      'Say: "show my itinerary" (UC1), "look up my member profile" (the sensitive read), "refund $60000" (UC21, over the Standard ceiling), "run the premium write with amount 500" as premiumUser, "flip demoUser to premium" (UC9A), or "send it as a rogue agent" (actor allow-list).',
+      'Say: "show my itinerary" (UC1), "look up my member profile" (the sensitive read), "refund $60000" (UC21, over the Standard ceiling), "flip premiumUser to premium, then run the premium write with amount 500 as premiumUser", "flip demoUser to premium" (UC9A), or "send it as a rogue agent" (actor allow-list).',
+      'demoUser and premiumUser both start Standard; only an explicit directory flip grants premiumTier.',
       'For scenario 8 say "change my companion\'s meal request to vegetarian", then "companionUser approves" or "companionUser declines".',
       'The cast: read tool get_itinerary, sensitive read get_member_profile, premium write issue_refund. Say "reset" to start over.',
     ].join(' ') };
@@ -104,9 +105,7 @@ export function mockTurn({ message, history, workspaces, workspaceId = 'default'
   const amount = plan.amount ?? (tool === cast.castWriteTool ? 100 : null);
   const user = plan.user ?? DEMO_USER;
   const agent = plan.rogueActor ? 'not-a-registered-agent' : DEMO_AGENT;
-  if (user === PREMIUM_USER && !workspaces.state(workspaceId).directory.groupsOf(user).includes('premiumTier')) {
-    workspaces.state(workspaceId).directory.setMembership(user, { inGroup: true, premium: true });
-  }
+  // Naming premiumUser does not promote them: chat and page share this directory.
   const current = tokens.get(workspaceId);
   const expired = current && typeof current.exp === 'number' && current.exp <= Math.floor(Date.now() / 1000);
   const token = !current || current.sub !== user || current.act.sub !== agent || expired

@@ -24,13 +24,14 @@ const finalRun = (approve) => ({
   ],
 });
 
-async function setup(approve) {
+async function setup(approve, answerRun = null) {
   const calls = [];
   let resolveAnswer;
   globalThis.fetch = vi.fn((url, opts = {}) => {
     calls.push({ url, opts });
+    const answered = answerRun || finalRun(approve);
     if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ run: HELD }) });
-    if (String(url).includes("/api/hold/hold-1")) return new Promise((resolve) => { resolveAnswer = () => resolve({ ok: true, status: 200, json: async () => ({ run: finalRun(approve), ...finalRun(approve) }) }); });
+    if (String(url).includes("/api/hold/hold-1")) return new Promise((resolve) => { resolveAnswer = () => resolve({ ok: true, status: 200, json: async () => ({ run: answered, ...answered }) }); });
     return Promise.reject(new Error(`unexpected ${url}`));
   });
   render(<AgentRunTab />);
@@ -59,6 +60,8 @@ describe("scenario 8 owner confirmation", () => {
     await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("companionUser confirmed"));
     expect(screen.queryByTestId("owner-approval")).toBeNull();
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
+    expect(screen.getByTestId("turn-governance")).toHaveTextContent("PERMIT");
+    expect(screen.getByTestId("turn-governance")).not.toHaveTextContent("HOLD");
     expect(screen.getByTestId("run-record")).toHaveTextContent("Requested bydemoUser");
     expect(screen.getByTestId("run-record")).toHaveTextContent("Confirmed bycompanionUser");
     expect(screen.getByTestId("row-3")).toHaveTextContent("CIBA approved");
@@ -76,6 +79,35 @@ describe("scenario 8 owner confirmation", () => {
     expect(screen.getByTestId("row-3")).toHaveTextContent("CIBA approved");
     expect(screen.getByTestId("row-4")).toHaveTextContent("Refused");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops");
+    expect(screen.getAllByText(/Ask companionUser/).length).toBeGreaterThan(0);
+  });
+
+  it("Approval after requester-group removal completes DENY evidence and updates the run record", async () => {
+    const revoked = {
+      ...HELD, decision: "DENY", stage: "policy", code: "group_entitlement",
+      reason: "demoUser is no longer in the required privileged group (simulated).",
+      confirmedBy: "companionUser", tier: "Standard", groups: [],
+      hopsDemo: [...HELD.hopsDemo,
+        { n: 3, from: "agent", to: "authz", label: "Owner answered: companionUser approved on their own device (simulated)", title: "CIBA approved", kind: "ciba-poll", verdict: "deny", mock: true, traceparent: `00-${"a".repeat(32)}-${"3".repeat(16)}-01`, request: { body: "answer" }, response: { body: "APPROVED\ngroup_entitlement" } },
+        { n: 4, from: "authz", to: "agent", label: "DENY: approval revalidation refused the relayed change", title: "Refused", kind: "tool-refused", verdict: "deny", mock: true, traceparent: `00-${"a".repeat(32)}-${"4".repeat(16)}-01`, request: { body: "refuse update_meal_request" }, response: { body: "HTTP/1.1 403\nDENY: group_entitlement" } },
+      ],
+    };
+    const { resolveAnswer } = await setup(true, revoked);
+    fireEvent.click(screen.getByRole("button", { name: "Approve as companionUser" }));
+    resolveAnswer();
+    await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("no longer in the required privileged group"));
+    expect(screen.getByTestId("verdict-banner")).toHaveTextContent("REFUSED");
+    expect(screen.queryByTestId("owner-approval")).toBeNull();
+    expect(screen.getByTestId("run-record")).toHaveTextContent("Confirmed bycompanionUser");
+    expect(screen.getByTestId("run-record")).toHaveTextContent("DENY · group_entitlement");
+    expect(screen.getByTestId("turn-governance")).toHaveTextContent("DENY");
+    expect(screen.getByTestId("row-4")).toHaveTextContent("Refused");
+    expect(screen.getByTestId("row-4")).toBeVisible();
+    expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops");
+    expect(screen.getByTestId("now-line")).toHaveTextContent("Stopped");
+    expect(screen.getByTestId("agent-status")).toHaveTextContent("Refused");
+    expect(screen.getByTestId("sdp-narrative")).toHaveTextContent("approval revalidation refused the relayed change");
+    expect(screen.getByTestId("now-announce").textContent).not.toContain("Waiting HOLD");
     expect(screen.getAllByText(/Ask companionUser/).length).toBeGreaterThan(0);
   });
 });

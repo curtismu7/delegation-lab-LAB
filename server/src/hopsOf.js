@@ -15,10 +15,10 @@ const parse = (text, fallback) => {
 
 function verdictFor(hop, result) {
   if (/HELD:/.test(hop.response)) return 'held';
-  // An answered owner request is a completed step. The original tool-held hop stays held; treating
-  // ciba-authorize as still waiting would pause an answered run before its response and final result.
-  if (/WAITING:/.test(hop.response)) return result.code === 'owner_confirmed' || result.code === 'owner_declined' ? 'ok' : 'held';
+  // An answered owner request is complete, not a cached permit: approval can still fail revalidation.
+  if (/WAITING:/.test(hop.response)) return result.confirmedBy ? 'ok' : 'held';
   if (/DECLINED/.test(hop.response)) return 'deny';
+  if (/^Owner answered:/.test(hop.label)) return hop.response.includes('owner_confirmed') ? 'ok' : 'deny';
   if (/APPROVED/.test(hop.response)) return 'ok';
   if (hop.label.startsWith('DENY:')) return 'deny';
   if (hop.label.startsWith('Refused') || /REJECTED/.test(hop.response)) return 'deny';

@@ -1,7 +1,7 @@
 // Scenario 8's lab-owned hold store and evidence adapter. The same functions serve /api/tool,
 // /api/hold, Mock chat and the stubbed Real tool. No live directory, CIBA or tenant call.
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_TIER, PREMIUM_GROUP, evaluatePolicy } from './delegation.js';
+import { DEFAULT_TIER, PREMIUM_GROUP, evaluatePolicy, validateToken } from './delegation.js';
 import { buildHops, newTrace } from './trace.js';
 import { hopsOf } from './hopsOf.js';
 
@@ -33,7 +33,7 @@ export function evaluateForUser(workspaces, workspaceId, { token, tool, amount =
   const hops = buildHops({ trace: originalTrace, cast, stage: 'policy-hold', code: verdict.code, reason: verdict.reason,
     tool, amount, tier: tierFor(groups), user: token.sub, act: token.act, groups: groupsSnapshot, owner });
   const hold = { id: randomUUID(), requester: token.sub, owner, tool, actor: token.act?.sub, forUser: owner, amount,
-    tier: tierFor(groups), groups: groupsSnapshot, aud: token.aud, traceId: originalTrace.traceId, hops, createdAt: now() };
+    tier: tierFor(groups), groups: groupsSnapshot, aud: token.aud, exp: token.exp, traceId: originalTrace.traceId, hops, createdAt: now() };
   state.hold = hold;
   workspaces.record(workspaceId, { tool, amount, decision: 'HOLD', code: verdict.code, reason: verdict.reason, receipt: null,
     blocked: verdict.code, holdId: hold.id, requestedBy: token.sub, forUser: owner });
@@ -47,18 +47,26 @@ export function answerForUser(workspaces, workspaceId, { id, approve, as, cast, 
   const hold = state.hold;
   if (!hold || hold.id !== id) throw error(404, 'no_such_hold', 'No pending hold has that id in this workspace.');
   if (as !== hold.owner) throw error(403, 'not_owner', `Only ${hold.owner} can answer this hold.`);
-  const decision = approve ? 'PERMIT' : 'DENY';
-  const code = approve ? 'owner_confirmed' : 'owner_declined';
-  const reason = approve ? `${hold.owner} confirmed the relayed change on their own device (simulated).` : `${hold.owner} declined the relayed change on their own device (simulated).`;
-  const token = { sub: hold.requester, act: { sub: hold.actor }, aud: hold.aud };
+  const token = { sub: hold.requester, act: { sub: hold.actor }, aud: hold.aud, exp: hold.exp };
+  const groups = groupsFor(state, hold.requester);
+  const tier = tierFor(groups);
+  // Approval is not a cached permit: re-read the directory and validate the requester again.
+  const gate = approve ? validateToken(token, { authorizedActors: [hold.actor], upstreamAudiences: ['mcp-weather.internal'], now: () => Date.now() }) : null;
+  const current = approve && gate.valid
+    ? evaluatePolicy({ token, groups, tool: hold.tool, amount: hold.amount, forUser: hold.owner, directory: state.directory }) : null;
+  const stillAllowed = current?.decision === 'HOLD' && current.owner === hold.owner;
+  const decision = approve && (!gate.valid || !stillAllowed) ? 'DENY' : approve ? 'PERMIT' : 'DENY';
+  const code = decision === 'DENY' && approve ? (gate.valid ? current.code : gate.code) : approve ? 'owner_confirmed' : 'owner_declined';
+  const reason = decision === 'DENY' && approve ? (gate.valid ? current.reason : gate.reason)
+    : approve ? `${hold.owner} confirmed the relayed change on their own device (simulated).` : `${hold.owner} declined the relayed change on their own device (simulated).`;
   const trace = { traceId: hold.traceId, span: () => randomUUID().replaceAll('-', '').slice(0, 16) };
   const answer = buildHops({ trace, cast, stage: approve ? 'owner-approved' : 'owner-declined', code, reason, tool: hold.tool, amount: hold.amount,
-    tier: hold.tier, user: hold.requester, act: token.act, groups: hold.groups, owner: hold.owner, ownerOnly: true });
+    tier, user: hold.requester, act: token.act, groups, owner: hold.owner, ownerOnly: true });
   const hops = [...hold.hops, ...answer.map((hop, i) => ({ ...hop, n: hold.hops.length + i + 1 }))];
-  workspaces.record(workspaceId, { tool: hold.tool, amount: hold.amount, decision, code, reason, receipt: null, blocked: approve ? null : code,
+  workspaces.record(workspaceId, { tool: hold.tool, amount: hold.amount, decision, code, reason, receipt: null, blocked: decision === 'PERMIT' ? null : code,
     holdId: hold.id, requestedBy: hold.requester, confirmedBy: hold.owner, forUser: hold.owner });
   state.hold = null;
-  return resultFor({ ok: approve, headline: `${decision} · ${code}`, kind: 'tool', decision, stage: 'policy', code, reason,
-    tool: hold.tool, amount: hold.amount, user: hold.requester, actor: hold.actor, forUser: hold.owner, groups: hold.groups, tier: hold.tier,
+  return resultFor({ ok: decision === 'PERMIT', headline: `${decision} · ${code}`, kind: 'tool', decision, stage: 'policy', code, reason,
+    tool: hold.tool, amount: hold.amount, user: hold.requester, actor: hold.actor, forUser: hold.owner, groups, tier,
     requestedBy: hold.requester, confirmedBy: hold.owner, hold: { id: hold.id, owner: hold.owner }, traceId: hold.traceId, hops, token }, mode);
 }

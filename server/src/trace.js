@@ -32,13 +32,14 @@ export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: amount != null ? { amount } : {} } });
   if (ownerOnly) {
     const approved = stage === 'owner-approved';
+    const permitted = approved && code === 'owner_confirmed';
     return [
       { n: 1, from: 'agent', to: 'authz', label: `Owner answered: ${owner} ${approved ? 'approved' : 'declined'} on their own device (simulated)`, traceparent: tp(ids[0]),
         request: `OWNER-CONFIRMATION (simulated result)\nas: ${owner}\ntraceparent: ${tp(ids[0])}`,
         response: `${approved ? 'APPROVED' : 'DECLINED'}\n${code}` },
-      { n: 2, from: 'authz', to: approved ? 'tool' : 'agent', label: approved ? 'PERMIT after owner confirmation: dispatch the relayed change' : `DENY: ${owner} declined the relayed change`, traceparent: tp(ids[1]),
-        request: `${approved ? 'dispatch' : 'refuse'} ${tool}\ntraceparent: ${tp(ids[1])}`,
-        response: `HTTP/1.1 ${approved ? '200' : '403'}\n${approved ? 'PERMIT' : 'DENY'}: ${code}\n${reason}` },
+      { n: 2, from: 'authz', to: permitted ? 'tool' : 'agent', label: permitted ? 'PERMIT after owner confirmation: dispatch the relayed change' : `DENY: ${approved ? 'approval revalidation refused' : `${owner} declined`} the relayed change`, traceparent: tp(ids[1]),
+        request: `${permitted ? 'dispatch' : 'refuse'} ${tool}\ntraceparent: ${tp(ids[1])}`,
+        response: `HTTP/1.1 ${permitted ? '200' : '403'}\n${permitted ? 'PERMIT' : 'DENY'}: ${code}\n${reason}` },
     ];
   }
   const hops = [
