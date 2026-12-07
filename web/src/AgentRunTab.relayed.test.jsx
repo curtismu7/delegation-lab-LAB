@@ -41,9 +41,9 @@ async function setup(approve, answerRun = null) {
   globalThis.fetch = vi.fn((url, opts = {}) => {
     calls.push({ url, opts });
     const answered = answerRun || finalRun(approve);
-    if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ run: HELD }) });
-    if (String(url).endsWith("/api/hold")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser" } }) });
-    if (String(url).includes("/api/hold/hold-1")) return new Promise((resolve) => { resolveAnswer = () => resolve({ ok: true, status: 200, json: async () => ({ hold: null, run: answered, ...answered }) }); });
+    if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: HELD.hold, run: HELD }) });
+    if (String(url).endsWith("/api/hold")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser", requester: "demoUser" } }) });
+    if (String(url).includes("/api/hold/hold-1")) return new Promise((resolve) => { resolveAnswer = () => resolve({ ok: true, status: 200, json: async () => ({ run: answered, ...answered, hold: null }) }); });
     return Promise.reject(new Error(`unexpected ${url}`));
   });
   render(<AgentRunTab />);
@@ -70,7 +70,7 @@ describe("scenario 8 owner confirmation", () => {
     expect(JSON.parse(answer.opts.body)).toEqual({ approve: true, as: "companionUser" });
     resolveAnswer();
     await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("companionUser confirmed"));
-    expect(screen.queryByTestId("owner-approval")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
     expect(screen.getByTestId("turn-governance")).toHaveTextContent("PERMIT");
     expect(screen.getByTestId("turn-governance")).not.toHaveTextContent("HOLD");
@@ -129,8 +129,41 @@ describe("scenario 8 owner confirmation", () => {
     fireEvent.click(screen.getByTestId("row-6"));
     expect(await screen.findByTestId("step-detail")).toHaveTextContent("Ask companionUser");
     expect(screen.getByTestId("agent-status")).toHaveTextContent("Waiting for approval");
+    expect(screen.getByTestId("now-line")).toHaveTextContent("Waiting");
+    expect(screen.getByTestId("now-line")).toHaveTextContent("companionUser");
+    expect(screen.getByTestId("now-line")).not.toHaveTextContent("Stopped");
+    expect(screen.getByTestId("now-line")).not.toHaveTextContent("a hold: the run ends here");
     fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "unrelated text" } });
     expect(screen.getByRole("button", { name: "Send" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("A: shows the owner card on a Real turn whose last run is PERMIT after creating a hold", async () => {
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ mode: "real", hold: { id: "hold-1", owner: "companionUser", requester: "demoUser" }, run: { decision: "PERMIT", stage: "policy", code: "allowed", reason: "The itinerary is available.", hops: [], hopsDemo: [] } }) });
+      return Promise.reject(new Error(`unexpected ${url}`));
+    });
+    render(<AgentRunTab />);
+    await screen.findByTestId("agent-run");
+    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    expect(await screen.findByTestId("owner-approval")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Approve as companionUser" })).toBeEnabled();
+    expect(screen.getByTestId("wtt")).toBeVisible();
+  });
+
+  it("C: restores an existing server hold on mount and after reload-style hold_pending errors", async () => {
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).endsWith("/api/hold")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser", requester: "demoUser" } }) });
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: false, status: 409, json: async () => ({ error: "hold_pending", message: "Another owner confirmation is already waiting." }) });
+      return Promise.reject(new Error(`unexpected ${url}`));
+    });
+    render(<AgentRunTab />);
+    expect(await screen.findByTestId("owner-approval")).toBeVisible();
+    expect(screen.getByTestId("agent-status")).toHaveTextContent("Waiting for approval");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message the agent" }), { target: { value: "Change my companion's meal request to vegetarian" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(screen.getByTestId("chat-error")).toHaveTextContent("Another owner confirmation"));
+    expect(screen.getByTestId("owner-approval")).toBeVisible();
+    expect(screen.getByTestId("turns")).toHaveTextContent("Another owner confirmation");
   });
 
   it("keeps the pending owner card when another prompt produces a different run, then approves the original hold", async () => {
@@ -177,7 +210,7 @@ describe("scenario 8 owner confirmation", () => {
     resolveAnswer();
     await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("no longer in the required privileged group"));
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("REFUSED");
-    expect(screen.queryByTestId("owner-approval")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
     expect(screen.getByTestId("run-record")).toHaveTextContent("Confirmed bycompanionUser");
     expect(screen.getByTestId("run-record")).toHaveTextContent("DENY · group_entitlement");
     expect(screen.getByTestId("turn-governance")).toHaveTextContent("DENY");

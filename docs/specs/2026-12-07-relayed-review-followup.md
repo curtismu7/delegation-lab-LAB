@@ -1,6 +1,6 @@
 # Relayed-change review follow-up spec
 
-**Status:** six third-review findings implemented and locally verified; PR #43 remains draft and unmerged **Owner:** repository owner
+**Status:** six third-review findings and both fourth-review findings implemented and locally verified; PR #43 remains draft and unmerged **Owner:** repository owner
 
 ## Goal
 Resolve the eight findings in Claude's second PR #43 review while preserving the owner-confirmed delegation contract. The PR remains draft and unmerged until a clean Claude PR re-review and the owner's live Real check; merging belongs to Claude only.
@@ -22,8 +22,13 @@ Resolve the eight findings in Claude's second PR #43 review while preserving the
 7. Mock owner text including `approves.` and `approved` resolves the existing hold rather than creating a new one.
 8. Approval validates against the lab actor allow-list rather than the captured actor. A malformed `act: null` cannot create a hold.
 
+## Fourth-review acceptance criteria
+1. A server hold remains visible when its Real turn ends in a later PERMIT, after chat errors and after an empty reload. Preserve the held-turn association when possible; otherwise use the latest turn or a lab-local agent-only entry, and synchronize on mount and after errors without allowing stale replies to restore an answered hold.
+2. While the server hold is pending, the Now line waits and names its owner; it does not announce that the run ended at a hold.
+3. A and C regressions, the Now-line regression, approval/DENY, unrelated runs and Reset remain green. Repairs stay lab-local, with no shared-kit edit or re-vendor.
+
 ## Unhappy paths
-- A run-less response cannot discard pending owner interaction or fabricate run evidence.
+- A chat failure, late response or missing original turn cannot discard or duplicate pending owner interaction; Reset/unmount invalidates outstanding hold reads.
 - Failed approval revalidation remains denial-only, clears the held operation and never emits `tool-dispatched`.
 - Reset is attributable to Reset, not owner confirmation.
 - Expiration and actor checks are evaluated at approval, not bypassed through stored token claims.
@@ -35,9 +40,17 @@ Live model/tenant calls, shared-kit re-vendoring, vendored-kit upgrades, pins, c
 Existing `AgentError` and lab `{status, code}` HTTP shapes; generic handling of unexpected errors; per-workspace holds; the retained shared-kit reveal BLOCKED disclosure; four honest Real stub tests (three scenarios plus the actual second-call `hold_pending` lab-tool error).
 
 ## Verification plan
-Run failing-first narrow regressions, full server and web suites, production build, doctor, Postman and UI checks, then browser-check the Mock interaction with screenshots. Re-read the remote head and push once without force; leave the PR draft and unmerged, the latest review as **Third review at fe4091e: not clean**, and the owner's live Real step outstanding. Do not request or wait for another review in this task.
+Run failing-first narrow regressions, full server and web suites, production build, doctor, Postman and UI checks, then browser-check the Mock interaction with screenshots. Re-read the remote head and push once without force; leave the PR draft and unmerged, the latest review as **Fourth review at fd3aef0: two things left**, and the owner's live Real step outstanding. Do not request or wait for another review in this task.
 
-## Verification evidence
+## Fourth-review verification evidence
+
+- Failing-first focused regressions reproduced missing cards in Real case A and reload/`hold_pending` case C, plus the terminal hold wording. Focused final UI file: **10/10**; full gate: **107 server**, **596 web passed + 1 intentional todo**, **21 script tests**. All three new regressions retained the original reported assertions.
+- Production build **694 modules**, doctor **14/14**, generators with no artifact drift, fresh isolated-port Postman **11 requests / 11 assertions / 0 failures**, canonical stylesheet/pin and no-attribution checks pass.
+- Chromium **5/5 checks**, no page errors: waiting Now names companionUser; reload creates a standalone card with requester attribution from `GET /api/hold`; post-reload approval clears it and completes PERMIT; a later PERMIT retains a new server hold; top-menu Reset and subsequent mount sync leave it cleared. Waiting, reload and unrelated-run screenshots inspected; no horizontal overflow.
+- The current shared checker against a symlink to this worktree reports **5 clean / 0 drift / 3 enforced PASS**. This supersedes the earlier **0 clean / 5 drift / 3 enforced FAIL** observation after shared-kit/checker changes; that earlier third-review result remains recorded below rather than rewritten. Advisory `T5, S1` remains disclosed. No shared file changed in this repair.
+- Air was unreachable, so verification ran locally one command at a time. No live model or tenant was called. `Real: wired and stub-tested (4 Real tests) | BLOCKED: owner's live Real check`.
+
+## Third-review verification evidence (historical)
 
 - Failing-first third-review regressions cover HOLD evidence, HOLD-only malformed `act`, card/chips coexistence, unrelated and run-less replies, Mock Reset and the generic `/api/chat` error. Focused final UI file: **8/8**; full gate: **107 server**, **594 web passed + 1 intentional todo**, **21 script tests**.
 - Production build **694 modules**, doctor **14/14**, generators with no artifact drift, Postman **11/11 assertions against a fresh isolated server**, canonical stylesheet/pin and no-attribution checks pass.

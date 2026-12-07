@@ -7,7 +7,7 @@
 // The agent column FLOATS on request: a draggable, resizable, pop-out-able panel (the shared
 // FloatingDialog, already vendored). Docked is the default two-column layout; Float turns the
 // column into a panel over the evidence, position and size remembered per visitor (storageKey).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AgentColumn from "./agent-run/AgentColumn.jsx";
 import EvidenceColumn from "./agent-run/EvidenceColumn.jsx";
 import AgentRunLayout from "./agent-run/AgentRunLayout.jsx";
@@ -49,15 +49,24 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const [floating, setFloating] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [record, setRecord] = useState(null);
+  const mounted = useRef(true);
+  const holdSync = useRef(0);
   const live = useRevealedHops({ hops: run.hopsDemo, runKey: run.key, animate: !(run.decision === "HOLD" || run.confirmedBy), holds: run.decision === "HOLD" || run.confirmedBy ? "terminal" : "pause" });
   // BLOCKED: shared kit, useRevealedHops pauses on an answered held hop. This lab uses its
   // supported terminal presentation for the recorded hold history; pending state is separate.
   useEffect(() => { if (live.last) setSelected(run.confirmedBy ? run.hopsDemo.at(-1)?.n : live.last.n); }, [live.revealed, run.key, run.confirmedBy, run.hopsDemo]);
   useEffect(() => {
+    mounted.current = true;
+    syncHold().catch(() => {});
+    return () => { mounted.current = false; holdSync.current += 1; };
+  }, []);
+
+  useEffect(() => {
     let current = true;
     if (!resetSignal) return undefined;
     setRun({ hops: [], hopsDemo: [], key: 0 });
     setTurns([]);
+    holdSync.current += 1;
     setHoldTurn(null);
     setSelected(null);
     setAnswering(false);
@@ -68,7 +77,9 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const syncHold = async (body) => {
     // Responses that do not carry hold state predate the explicit pending-hold field. Read the
     // workspace rather than guessing from a new run; an omitted field never leaves a phantom card.
+    const sequence = ++holdSync.current;
     const pending = body?.hold === undefined ? (await getJson("/api/hold")).hold : body.hold;
+    if (sequence !== holdSync.current || !mounted.current) return;
     if (!pending?.id) setHoldTurn(null);
     else if (body?.run?.decision === "HOLD" && body.run.hold?.id === pending.id) return;
     else setHoldTurn((current) => current?.hold?.id === pending.id ? current : { id: pending.id, hold: pending, requestedBy: pending.requester });
@@ -96,7 +107,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
       if (res.status !== 200 || !res.ok) {
         setChatError(res.body?.message || `The chat failed (HTTP ${res.status}).`);
         setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, who: "Agent", text: res.body?.message || "The chat failed." } : x)));
-        if (res.body?.hold !== undefined) await syncHold(res.body);
+        await syncHold(res.body);
         return;
       }
       if (!res.body?.run) {
@@ -109,6 +120,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
     } catch {
       setChatError("The chat could not reach this lab's server.");
       setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, who: "Agent", text: "The chat could not reach the server." } : x)));
+      await syncHold().catch(() => {});
     }
   };
 
@@ -137,9 +149,9 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const last = turns[turns.length - 1];
   const ownerAnswered = Boolean(run.confirmedBy);
   // Server hold state decides the owner action, not whichever run is on the evidence pane.
-  const holdPending = Boolean(holdTurn?.hold && turns.some((turn) => turn.id === holdTurn.id && turn.outcome === "HOLD"));
-  const answeredTurn = Boolean(holdTurn && turns.some((turn) => turn.id === holdTurn.id && turn.outcome !== "HOLD"));
-  const holdVisible = holdPending && !answeredTurn;
+  const holdPending = Boolean(holdTurn?.hold?.id);
+  // A later model response may replace this turn's run; only the server's cleared hold answers it.
+  const holdVisible = holdPending;
   const evidence = live;
   const reply = (live.done || live.held || ownerAnswered) && run.hopsDemo.length ? { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: run.decision, text: run.decision === "PERMIT" ? `Done — ${run.reason}` : run.decision === "HOLD" ? `Waiting for ${run.hold?.owner} to confirm on their own device (simulated).` : `I could not complete that — ${run.reason}` } : null;
   const ownerCard = holdPending ? <section className="approval owner-approval" data-testid="owner-approval" aria-label="Owner confirmation">
@@ -150,13 +162,17 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
       <button type="button" disabled={answering} onClick={() => answer(false)}>Decline as {holdTurn.hold.owner}</button>
     </div>
   </section> : null;
-  // Keep the pending action on the ORIGINAL held turn. An unrelated newer run may replace the
-  // evidence, but it cannot erase the server's pending owner interaction; chips remain independent.
-  const turnsWithCard = holdVisible ? turns.map((turn) => turn.id === holdTurn.id ? { ...turn, extra: ownerCard } : turn) : turns;
+  // Keep the pending action on the original held turn when it exists. A Real turn can continue to
+  // a later PERMIT, and a reload has no turns: never lose the server's pending owner interaction.
+  const hasHoldTurn = turns.some((turn) => turn.id === holdTurn?.id);
+  const turnsWithCard = !holdVisible ? turns
+    : hasHoldTurn ? turns.map((turn) => turn.id === holdTurn.id ? { ...turn, extra: ownerCard } : turn)
+    : turns.length ? turns.map((turn, index) => index === turns.length - 1 ? { ...turn, extra: ownerCard } : turn)
+    : [{ id: holdTurn.id, who: "Policy", outcome: "HOLD", text: `Waiting for ${holdTurn.hold.owner} to confirm on their own device (simulated).`, extra: ownerCard }];
 
   const agentColumn = <AgentColumn
     agent={{ initials: "AI", name: persona.name, actingFor: `${persona.user} · ${persona.company}` }}
-    now={nowOf(evidence)}
+    now={nowOf(holdVisible ? { ...evidence, held: true } : evidence)}
     status={evidence.playing || last?.working ? "running" : holdVisible ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
     starter={{ title: `${persona.name} at ${persona.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
     turns={turnsWithCard}
