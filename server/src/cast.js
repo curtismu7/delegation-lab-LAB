@@ -8,10 +8,10 @@ const TOKEN = /\{\{(\w+)\}\}/g;
 const MAX_CAST = 40;
 const ID = /^[a-z0-9-]{1,40}$/;
 
-// castReadTool / castSensitiveTool / castWriteTool name the three gated tools in the story (the policy's premium-only list is in delegation.js).
-const BANK_TOOLS = { castReadTool: 'get_account_balance', castSensitiveTool: 'get_sensitive_account_details', castWriteTool: 'create_wire_transfer' };
+// castReadTool / castSensitiveTool / castWriteTool / castOwnerTool name the gated tools (the policy's premium-only list is in delegation.js).
+const BANK_TOOLS = { castReadTool: 'get_account_balance', castSensitiveTool: 'get_sensitive_account_details', castWriteTool: 'create_wire_transfer', castOwnerTool: 'update_contact_details' };
 export const VERTICALS = {
-  airlines: { castBrand: AIRLINE.name, castAgentId: 'passenger-chat-agent', castClientId: 'passenger-chat-agent', castHost: AIRLINE.host, castReadTool: 'get_itinerary', castSensitiveTool: 'get_member_profile', castWriteTool: 'issue_refund' },
+  airlines: { castBrand: AIRLINE.name, castAgentId: 'passenger-chat-agent', castClientId: 'passenger-chat-agent', castHost: AIRLINE.host, castReadTool: 'get_itinerary', castSensitiveTool: 'get_member_profile', castWriteTool: 'issue_refund', castOwnerTool: 'update_meal_request' },
   retail: { castBrand: 'Northwind Retail', castAgentId: 'orders-agent', castClientId: 'orders-agent', castHost: 'northwind', ...BANK_TOOLS },
   health: { castBrand: 'Contoso Health', castAgentId: 'claims-agent', castClientId: 'claims-agent', castHost: 'contoso', ...BANK_TOOLS },
   finance: { castBrand: 'Fabrikam Bank', castAgentId: 'payments-agent', castClientId: 'payments-agent', castHost: 'fabrikam', ...BANK_TOOLS },

@@ -15,7 +15,7 @@ import useRevealedHops from "./agent-run/useRevealedHops.js";
 import { nowOf } from "./agent-run/nowLine.js";
 import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
-import { chat } from "./api.js";
+import { answerHold, chat, getJson } from "./api.js";
 import FloatingDialog from "./floating-dialog/FloatingDialog";
 import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
 
@@ -23,6 +23,9 @@ import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
 const replyOf = (run) => {
   if (run.decision === "PERMIT") {
     return { who: "Policy", outcome: "PERMIT", text: `Done — ${run.reason}. The tool ran fully attributable; the receipt is on the page.` };
+  }
+  if (run.decision === "HOLD") {
+    return { who: "Policy", outcome: "HOLD", text: `${run.reason} Waiting for ${run.hold?.owner} to confirm on their own device (simulated); neither you nor I can approve it for them.` };
   }
   return { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: "DENY", text: `I could not complete that. ${run.reason}${run.stage === "gateway" ? " Nothing reached the policy." : ""}` };
 };
@@ -33,6 +36,7 @@ const STARTERS = [
   { id: "uc21", text: "Refund $60000", stops: true },
   { id: "uc9a", text: "Flip demoUser to premium, then refund $60000", stops: true },
   { id: "actor", text: "Send it as a rogue agent", stops: true },
+  { id: "relayed", text: "Change my companion's meal request to vegetarian", outcome: "HOLD", stops: true },
 ];
 
 export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal = 0, onRun, cast }) {
@@ -42,8 +46,29 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const [selected, setSelected] = useState(null);
   const [chatError, setChatError] = useState("");
   const [floating, setFloating] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  const [record, setRecord] = useState(null);
   const live = useRevealedHops({ hops: run.hopsDemo, runKey: run.key });
   useEffect(() => { if (live.last) setSelected(live.last.n); }, [live.revealed, run.key]);
+  useEffect(() => {
+    let current = true;
+    if (!resetSignal) return undefined;
+    setRun({ hops: [], hopsDemo: [], key: 0 });
+    setTurns([]);
+    setSelected(null);
+    setAnswering(false);
+    getJson("/api/runs").then((body) => { if (current) setRecord(body.runs?.at(-1) ?? null); }).catch(() => {});
+    return () => { current = false; };
+  }, [resetSignal]);
+
+  const showRun = (r0, id) => {
+    setRun((r) => ({ hops: r0.hops ?? [], hopsDemo: r0.hopsDemo ?? [], key: r.key + 1, decision: r0.decision, stage: r0.stage, reason: r0.reason, hold: r0.hold, code: r0.code, requestedBy: r0.requestedBy, confirmedBy: r0.confirmedBy }));
+    setTurns((t) => t.map((x) => (x.id === id ? { id, you: x.you, ...replyOf(r0), governance: governanceOf(r0.hopsDemo ?? []) } : x)));
+    if (r0.decision === "HOLD" || r0.code === "owner_confirmed" || r0.code === "owner_declined") {
+      setRecord({ decision: r0.decision, code: r0.code, reason: r0.reason, requestedBy: r0.requestedBy, confirmedBy: r0.confirmedBy });
+    }
+    onRun?.(r0);
+  };
 
   const say = async (text) => {
     const id = Date.now();
@@ -58,24 +83,57 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
         return;
       }
       const r0 = res.body?.run ?? {};
-      setRun((r) => ({ hops: r0.hops ?? [], hopsDemo: r0.hopsDemo ?? [], key: r.key + 1, decision: r0.decision, stage: r0.stage, reason: r0.reason }));
-      setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, ...replyOf(r0), governance: governanceOf(r0.hopsDemo ?? []) } : x)));
-      onRun?.(r0);
+      showRun(r0, id);
     } catch {
       setChatError("The chat could not reach this lab's server.");
       setTurns((t) => t.map((x) => (x.id === id ? { id, you: text, who: "Agent", text: "The chat could not reach the server." } : x)));
     }
   };
 
+  const answer = async (approve) => {
+    const id = last?.id;
+    const owner = run.hold?.owner;
+    if (!id || !run.hold?.id || !owner || answering) return;
+    setAnswering(true);
+    setChatError("");
+    try {
+      const res = await answerHold(run.hold.id, approve, owner);
+      if (!res.ok || !res.body?.decision) {
+        setChatError(res.body?.message || res.body?.detail || `The owner response failed (HTTP ${res.status}).`);
+        return;
+      }
+      showRun(res.body, id);
+    } catch {
+      setChatError("The owner response could not reach this lab's server.");
+    } finally {
+      setAnswering(false);
+    }
+  };
+
   const last = turns[turns.length - 1];
-  const reply = live.done && run.hopsDemo.length ? { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: run.decision === "PERMIT" ? "PERMIT" : "DENY", text: `${run.decision === "PERMIT" ? "Done" : "I could not complete that"} — ${run.reason}` } : null;
+  const ownerAnswered = run.code === "owner_confirmed" || run.code === "owner_declined";
+  // tool-held remains held in the historical evidence. Once the owner answers, that earlier hold
+  // must not stop the shared reveal at step 5: show the completed chain through its final dispatch/refusal.
+  const evidence = ownerAnswered
+    ? { ...live, shown: run.hopsDemo, revealed: run.hopsDemo.length, playing: false, held: false, done: run.hopsDemo.length > 0, last: run.hopsDemo.at(-1) ?? null }
+    : live;
+  const holdPending = run.decision === "HOLD" && run.hold && last?.outcome === "HOLD";
+  const reply = (live.done || live.held || ownerAnswered) && run.hopsDemo.length ? { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: run.decision, text: run.decision === "PERMIT" ? `Done — ${run.reason}` : run.decision === "HOLD" ? `Waiting for ${run.hold?.owner} to confirm on their own device (simulated).` : `I could not complete that — ${run.reason}` } : null;
+  const turnsWithCard = holdPending ? turns.map((turn, i) => i === turns.length - 1 ? { ...turn, extra: <section className="approval owner-approval" data-testid="owner-approval" aria-label="Owner confirmation">
+    <p><strong>Simulated owner device</strong></p>
+    <p>Requested by {run.requestedBy}. The change is held for {run.hold.owner}; neither the requester nor the agent can confirm it.</p>
+    <div className="approval__actions" role="group" aria-label="Owner response">
+      <button type="button" className="primary" disabled={answering} onClick={() => answer(true)}>Approve as {run.hold.owner}</button>
+      <button type="button" disabled={answering} onClick={() => answer(false)}>Decline as {run.hold.owner}</button>
+    </div>
+  </section> } : turn) : turns;
 
   const agentColumn = <AgentColumn
     agent={{ initials: "AI", name: persona.name, actingFor: `${persona.user} · ${persona.company}` }}
-    now={nowOf(live)}
-    status={live.playing || last?.working ? "running" : live.held ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
+    now={nowOf(evidence)}
+    status={evidence.playing || last?.working ? "running" : evidence.held ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
     starter={{ title: `${persona.name} at ${persona.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
-    turns={turns}
+    turns={turnsWithCard}
     scrollKey={last?.id}
     chips={{ label: "What to type", items: STARTERS.map((p) => ({ id: p.id, text: p.text, stops: p.stops, onPick: () => say(p.text) })) }}
     composer={{
@@ -106,9 +164,18 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
     <AgentRunLayout
       agent={agentSlot}
       evidence={<EvidenceColumn
-        hops={run.hopsDemo} shown={live.shown} started={live.revealed > 0} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
-        working={live.playing} JsonView={Json} graph={null}
+        hops={run.hopsDemo} shown={evidence.shown} started={evidence.revealed > 0} selected={selected} onSelect={setSelected} onCloseDetail={() => setSelected(null)}
+        working={evidence.playing} JsonView={Json} graph={null}
         decision={reply && { outcome: reply.outcome, text: reply.text }}>
+        {record && <section className="panel" aria-label="Run record" data-testid="run-record">
+          <h2>Run record</h2>
+          <dl className="ev-kv">
+            <div className="ev-kv__row"><dt>Decision</dt><dd>{record.decision} · {record.code}</dd></div>
+            <div className="ev-kv__row"><dt>Requested by</dt><dd>{record.requestedBy || "—"}</dd></div>
+            <div className="ev-kv__row"><dt>Confirmed by</dt><dd>{record.confirmedBy || "—"}</dd></div>
+          </dl>
+          <p className="muted">{record.reason}</p>
+        </section>}
         {chatError && <p className="app-error" role="alert" data-testid="chat-error">{chatError}</p>}
         <p className="agentfloat-row">
           <button type="button" className="agentfloat-toggle" data-testid="agent-float-toggle" aria-pressed={floating}

@@ -15,9 +15,15 @@ test('the committed content-pack.json is exactly what the builder makes (no drif
   assert.deepEqual(committed, buildPack());
 });
 
+test('the content pack cites the relayed-change study and labels scenario 8 inferred', () => {
+  const pack = buildPack();
+  assert.ok(pack.sources.some((s) => s.title === 'Tracing loss in shared agent memory' && s.url === 'https://www.anothercodingblog.com/p/tracing-loss-in-shared-agent-memory' && s.kind === 'article' && s.use === "Why relayed changes need the owner's confirmation" && s.status === 'read' && s.checked === '2026-12-07'));
+  assert.ok(pack.cards.some((c) => c.id === 'try-relayed-change' && c.terms.includes('delegation')));
+});
+
 test('every scenario has a story and a try-it card that opens it', () => {
   const pack = buildPack();
-  assert.equal(pack.stories.length, 7);
+  assert.equal(pack.stories.length, 8);
   for (const s of pack.stories) {
     const card = pack.cards.find((c) => c.story === s.id);
     assert.ok(card, s.id);
@@ -37,5 +43,5 @@ test('a broken pack is caught: unknown term and unknown story', () => {
 test('the pack names no real company or tenant and shows no real credential', () => {
   const t = JSON.stringify(buildPack()).toLowerCase();
   for (const w of ['united', 'mileageplus', 'datapower', 'optum', 'uhg', 'member', 'benefit']) assert.ok(!t.includes(w), w);
-  assert.ok(!/https?:\/\/(?!(www\.rfc-editor\.org|modelcontextprotocol\.io|localhost))/.test(t), 'only rfc-editor, modelcontextprotocol.io links and localhost');
+  assert.ok(!/https?:\/\/(?!(www\.rfc-editor\.org|modelcontextprotocol\.io|www\.anothercodingblog\.com|localhost))/.test(t), 'only the cited standard, study and localhost links');
 });

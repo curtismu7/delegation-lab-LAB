@@ -95,11 +95,11 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dlb-')), 'customer.config.json');
   await withServer(async (url) => {
     let j = await (await fetch(`${url}/api/scenarios`)).json();
-    assert.equal(j.scenarios.length, 7);
+    assert.equal(j.scenarios.length, 8);
     assert.ok(j.rule.appliesTo.includes(AIRLINE.host), 'a fresh run is the airline');
     assert.ok(j.intro.includes(AIRLINE.name));
     assert.deepEqual(j.verticals, ['airlines', 'retail', 'health', 'finance']);
-    assert.deepEqual(j.tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund']);
+    assert.deepEqual(j.tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund', 'update_meal_request']);
     assert.ok(!/\{\{/.test(JSON.stringify(j)), 'no unfilled token');
     assert.match(j.tokenLabel, /MOCK/);
     assert.ok(j.facts.some((f) => f.id === 'group-gate' && f.status === 'measured'));

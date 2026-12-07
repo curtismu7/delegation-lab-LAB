@@ -22,6 +22,10 @@ A user outside the required group is denied regardless of scopes. Membership is 
 
 Positive least privilege: the premium group expands the tool set and raises the ceiling ($2000 → $50000). Promotion is instant — no code change, no redeploy.
 
+## A change for someone else
+
+The token names the requester, not the record owner. A relayed change waits for the owner to confirm on their own device; neither the requester nor the agent can approve it for them.
+
 ## What we do not claim
 
 The mock token, groups and ceilings are demo values; the decision contract follows what we enforced live. No real directory write happens here — the flip is a mock store.
@@ -39,3 +43,4 @@ Reset clears your workspace: directory flips, runs and tokens. Nothing was sent 
 5. **UC21: Standard tier cannot invoke the premium issue_refund.** Positive least privilege: the premium-only tool is denied for a non-Premium user with a distinct reason — the agent of a Standard user is not even offered it.
 6. **UC21: promote to Premium — the same call now permits.** Directory-driven tiers: adding the premiumTier group instantly expands the tool set and raises the ceiling to $50000. Policy-driven, not hard-coded.
 7. **UC21: a $60000 issue_refund exceeds even the Premium ceiling.** The tier ceiling applies to Premium too: $60000 exceeds $50000 and is denied with tier_amount_exceeded — capability expanded, still bounded.
+8. **RELAYED: a change made for another passenger is held until they confirm.** The requester is not the record owner: the change waits for companionUser to confirm on their own device; neither the requester nor the agent can approve it.

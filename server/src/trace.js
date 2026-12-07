@@ -23,13 +23,24 @@ export function newTrace(incoming, rand = randomBytes) {
 
 // The mock hops of one gated call, with the raw request and response text of each.
 // Hops differ by stage: a gateway rejection stops early; a policy pass walks the full chain.
-export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier, user, act, groups }) {
+export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier, user, act, groups, owner, ownerOnly = false }) {
   const host = `gateway.${cast.castHost}.example`;
   const span = () => trace.span();
   const tp = (id) => formatTraceparent(trace.traceId, id);
   const ids = [span(), span(), span(), span(), span()];
   const tokenDesc = user ? `sub=${user}, act=${act ? act.sub : '(none)'}` : '<malformed token>';
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: amount != null ? { amount } : {} } });
+  if (ownerOnly) {
+    const approved = stage === 'owner-approved';
+    return [
+      { n: 1, from: 'agent', to: 'authz', label: `Owner answered: ${owner} ${approved ? 'approved' : 'declined'} on their own device (simulated)`, traceparent: tp(ids[0]),
+        request: `OWNER-CONFIRMATION (simulated result)\nas: ${owner}\ntraceparent: ${tp(ids[0])}`,
+        response: `${approved ? 'APPROVED' : 'DECLINED'}\n${code}` },
+      { n: 2, from: 'authz', to: approved ? 'tool' : 'agent', label: approved ? 'PERMIT after owner confirmation: dispatch the relayed change' : `DENY: ${owner} declined the relayed change`, traceparent: tp(ids[1]),
+        request: `${approved ? 'dispatch' : 'refuse'} ${tool}\ntraceparent: ${tp(ids[1])}`,
+        response: `HTTP/1.1 ${approved ? '200' : '403'}\n${approved ? 'PERMIT' : 'DENY'}: ${code}\n${reason}` },
+    ];
+  }
   const hops = [
     { n: 1, from: 'agent', to: 'gateway', label: 'Agent calls the tool with the delegated token', traceparent: tp(ids[0]),
       request: `POST https://${host}/mcp/tool\nAuthorization: Bearer <delegated: ${tokenDesc}>\ntraceparent: ${tp(ids[0])}\ncontent-type: application/json\n\n${body}`,
@@ -49,11 +60,22 @@ export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier
   hops.push(
     { n: 3, from: 'gateway', to: 'authz', label: 'Policy evaluates: group gate first, then the tier guard', traceparent: tp(ids[2]),
       request: `evaluatePolicy(groups: [${(groups || []).join(', ')}], tool: ${tool}, amount: ${amount != null ? amount : 'n/a'})\ntraceparent: ${tp(ids[2])}`,
-      response: `${stage === 'policy-permit' ? 'PERMIT' : 'DENY'}${code ? `\ncode: ${code}` : ''}\n${reason}` },
+      response: `${stage === 'policy-permit' ? 'PERMIT' : stage === 'policy-hold' ? 'HOLD' : 'DENY'}${code ? `\ncode: ${code}` : ''}\n${reason}` },
     { n: 4, from: 'authz', to: 'directory', label: 'Directory read: membership + tier, every decision', traceparent: tp(ids[3]),
       request: `groupsOf(${user || '?'})\ntraceparent: ${tp(ids[3])}`,
       response: `groups: [${(groups || []).join(', ')}]\ntier: ${tier || 'Standard'}` },
   );
+  if (stage === 'policy-hold') {
+    hops.push(
+      { n: 5, from: 'authz', to: 'tool', label: `HOLD: the change for ${owner} is not dispatched`, traceparent: tp(ids[4]),
+        request: `HOLD ${tool}\nforUser: ${owner}\nrequester: ${user}\ntraceparent: ${tp(ids[4])}`,
+        response: `HTTP/1.1 202\nHELD: ${code}\nowner: ${owner}` },
+      { n: 6, from: 'authz', to: 'agent', label: `Ask ${owner} to approve or decline on their own device (simulated)`, traceparent: tp(span()),
+        request: `OWNER-CONFIRMATION (mock CIBA-style request)\nowner: ${owner}\ntraceparent: ${hops[5]?.traceparent || tp(span())}`,
+        response: `WAITING: ${owner}\nrequester and agent cannot confirm` },
+    );
+    return hops.map((hop) => hop.label.startsWith('Ask ') ? { ...hop, request: `OWNER-CONFIRMATION (mock CIBA-style request)\nowner: ${owner}\ntraceparent: ${hop.traceparent}` } : hop);
+  }
   if (stage === 'policy-permit') {
     hops.push(
       { n: 5, from: 'authz', to: 'tool', label: 'PERMIT: dispatch, fully attributable', traceparent: tp(ids[4]),

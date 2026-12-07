@@ -8,6 +8,14 @@ export async function chat(payload) {
   return { ok: r.ok, status: r.status, body };
 }
 
+// POST /api/hold/:id: the record owner answers the pending relayed change in this workspace.
+export async function answerHold(id, approve, as) {
+  const r = await workspaceFetch(`/api/hold/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ approve, as }) });
+  let body = {};
+  try { body = await r.json(); } catch { /* not JSON */ }
+  return { ok: r.ok, status: r.status, body };
+}
+
 export async function getJson(url) {
   const r = await workspaceFetch(url, { method: "GET" });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);

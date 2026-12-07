@@ -36,7 +36,7 @@ test('each scenario gives its expected decision in every vertical', () => {
       if (sc.flipTo) dir.setMembership(sc.user, { inGroup: sc.flipTo.includes('privileged'), premium: sc.flipTo.includes('premiumTier') });
       const token = mintDelegatedToken({ userSub: sc.user, agentClientId: sc.actor || 'demo-agent' });
       const gate = validateToken(token, { authorizedActors: sc.authorizedActors ? [...sc.authorizedActors] : ['demo-agent'] });
-      const decision = !gate.valid ? 'DENY' : evaluatePolicy({ groups: dir.groupsOf(sc.user), tool: sc.tool, amount: sc.amount }).decision;
+      const decision = !gate.valid ? 'DENY' : evaluatePolicy({ token, groups: dir.groupsOf(sc.user), tool: sc.tool, amount: sc.amount, forUser: sc.forUser, directory: dir }).decision;
       assert.equal(decision, sc.expected, sc.id);
     }
   }
@@ -203,7 +203,7 @@ test('each older pack still renders its own brand and tool names (a saved retail
   for (const [id, brand] of [['retail', 'Northwind Retail'], ['health', 'Contoso Health'], ['finance', 'Fabrikam Bank']]) {
     const s = buildStory(VERTICALS[id]);
     assert.ok(s.intro.includes(brand), id);
-    assert.deepEqual(s.tools.map((t) => t.name), ['get_account_balance', 'get_sensitive_account_details', 'create_wire_transfer'], id);
+    assert.deepEqual(s.tools.map((t) => t.name), ['get_account_balance', 'get_sensitive_account_details', 'create_wire_transfer', 'update_contact_details'], id);
   }
 });
 
@@ -212,7 +212,7 @@ test('the airline run names no retired brand or bank-story word: story, diagram,
   assert.ok(text.includes(AIRLINE.name));
   assert.deepEqual(findRetiredNames(text), []);
   for (const old of RETIRED) assert.ok(!text.toLowerCase().includes(old.toLowerCase()), old);
-  assert.deepEqual(buildStory(DEFAULT_CAST).tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund']);
+  assert.deepEqual(buildStory(DEFAULT_CAST).tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund', 'update_meal_request']);
   assert.deepEqual(findRetiredNames(`${AIRLINE.name}; ${RETIRED_AIRLINE_NAMES[0]}`), [RETIRED_AIRLINE_NAMES[0]], 'the shared retired-name check is not vacuous');
 });
 

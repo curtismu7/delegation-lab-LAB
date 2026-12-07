@@ -12,7 +12,7 @@ const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 
 export function buildPack() {
   const story = buildStory(DEFAULT_CAST);
   const sid = (n) => `S${String(n).padStart(2, '0')}`;
-  const terms = { 'consent-delegation': ['delegation'], 'actor-allowlist': ['delegation'], 'group-entitlement': ['entitlement'], 'live-flip': ['entitlement'], 'tier-tool': ['entitlement'], 'tier-promote': ['entitlement'], 'tier-ceiling': ['entitlement'] };
+  const terms = { 'consent-delegation': ['delegation'], 'actor-allowlist': ['delegation'], 'group-entitlement': ['entitlement'], 'live-flip': ['entitlement'], 'tier-tool': ['entitlement'], 'tier-promote': ['entitlement'], 'tier-ceiling': ['entitlement'], 'relayed-change': ['delegation', 'entitlement'] };
   return {
     schema: 'demo-content-pack/1',
     id: 'delegation-lab',
@@ -25,6 +25,7 @@ export function buildPack() {
     ],
     sources: [
       { id: 'mcp-tools', title: 'Model Context Protocol: tools/call', url: 'https://modelcontextprotocol.io/docs/concepts/tools', kind: 'standard', use: 'The JSON-RPC tool-call shape the transfer gate scopes.', status: 'not-read', checked: '2026-11-06' },
+      { id: 'shared-agent-memory', title: 'Tracing loss in shared agent memory', url: 'https://www.anothercodingblog.com/p/tracing-loss-in-shared-agent-memory', kind: 'article', use: "Why relayed changes need the owner's confirmation", status: 'read', checked: '2026-12-07' },
     ],
     cards: [
       ...story.scenarios.map((sc, i) => ({ id: `try-${sc.id}`, label: `Scenario ${i + 1}: ${sc.title}`, description: sc.lesson, group: 'try-it', action: { type: 'route', href: `/#scenario-${sc.id}` }, terms: terms[sc.id], story: sid(i + 1) })),

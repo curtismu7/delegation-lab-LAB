@@ -5,7 +5,8 @@
   "baseUrl": "http://localhost:7690",
   "env": {},
   "variables": {
-    "DELEGATED_TOKEN": "filled by the Consent request's test script"
+    "DELEGATED_TOKEN": "filled by the Consent request's test script",
+    "HOLD_ID": "filled by the relayed-change HOLD response"
   },
   "folders": [
     {
@@ -86,6 +87,29 @@
           "prerequest": [
             "const t = pm.collectionVariables.get('DELEGATED_TOKEN');",
             "pm.collectionVariables.set('DELEGATED_TOKEN', t);"
+          ]
+        },
+        {
+          "name": "Relayed change waits for its owner (HOLD)",
+          "method": "POST",
+          "path": "/api/tool",
+          "rawBody": "{\"token\": {{DELEGATED_TOKEN}}, \"tool\": \"update_meal_request\", \"forUser\": \"companionUser\"}",
+          "tests": [
+            "pm.response.to.have.status(202);",
+            "pm.expect(pm.response.json().decision).to.eql('HOLD');",
+            "pm.expect(pm.response.json().hold.owner).to.eql('companionUser');",
+            "pm.collectionVariables.set('HOLD_ID', pm.response.json().hold.id);"
+          ]
+        },
+        {
+          "name": "Owner confirms the relayed change (PERMIT)",
+          "method": "POST",
+          "path": "/api/hold/{{HOLD_ID}}",
+          "body": { "approve": true, "as": "companionUser" },
+          "tests": [
+            "pm.response.to.have.status(200);",
+            "pm.expect(pm.response.json().decision).to.eql('PERMIT');",
+            "pm.expect(pm.response.json().code).to.eql('owner_confirmed');"
           ]
         },
         {

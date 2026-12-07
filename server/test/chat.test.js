@@ -60,6 +60,17 @@ test('mock chat: flip then re-run — the ceiling changes with the directory (UC
   });
 });
 
+test('mock chat: the shipped flip-then-refund prompt performs both actions', async () => {
+  await withServer(async (base) => {
+    const chat = await post(base, '/api/chat', { message: 'Flip demoUser to premium, then refund $60000' });
+    assert.equal(chat.json.run.tool, 'issue_refund');
+    assert.equal(chat.json.run.amount, 60000);
+    assert.equal(chat.json.run.tier, 'Premium');
+    assert.equal(chat.json.run.code, 'tier_amount_exceeded', 'the refund ran after promotion; $60000 exceeds the Premium ceiling');
+    assert.match(chat.json.reply, /ceiling of \$50000/);
+  });
+});
+
 test('mock chat: a rogue actor is DENY at the gateway (actor allow-list)', async () => {
   await withServer(async (base) => {
     const chat = await post(base, '/api/chat', { message: 'send it as a rogue agent' });
@@ -117,9 +128,51 @@ test('real mode: meta is honest about the key; the mode gate still answers 409 u
 
 test('real with a key: meta reports configured + model, and never the key itself', async () => {
   await withServer(async (base) => {
-    const meta = await (await fetch(`${base}/api/chat/meta`)).json();
+    const meta = await (await fetch(base + '/api/chat/meta')).json();
     assert.equal(meta.agent.configured, true);
     assert.equal(meta.agent.model, 'claude-sonnet-5-5');
     assert.ok(!JSON.stringify(meta).includes('sk-test'));
   }, { env: { AI_ANTHROPIC_API_KEY: 'sk-test-DO-NOT-LEAK' } });
+});
+
+test('AC7: Mock chat shares the workspace hold with the page, for both owner answers', async () => {
+  for (const [verb, decision] of [['approves', 'PERMIT'], ['declines', 'DENY']]) {
+    await withServer(async (base) => {
+      const headers = { 'content-type': 'application/json', origin: base, 'x-workspace': 'chat-relayed' };
+      const postWs = async (path, body) => {
+        const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+        return { status: r.status, json: await r.json() };
+      };
+      const held = await postWs('/api/chat', { message: "Change my companion's meal request to vegetarian" });
+      assert.equal(held.status, 200);
+      assert.match(held.json.reply, /HOLD.*companionUser|companionUser.*HOLD/);
+      assert.match(held.json.reply, /waiting for companionUser to confirm on their own device \(simulated\)/i);
+      assert.equal(held.json.run.decision, 'HOLD');
+      const id = held.json.run.hold.id;
+      const answered = await postWs('/api/chat', { message: `companionUser ${verb}` });
+      assert.equal(answered.json.run.decision, decision);
+      assert.equal(answered.json.run.hold.id, id);
+      const runs = await (await fetch(base + '/api/runs', { headers: { 'x-workspace': 'chat-relayed' } })).json();
+      assert.equal(runs.runs.at(-1).confirmedBy, 'companionUser');
+
+      const again = await postWs('/api/chat', { message: 'update companionUser\'s meal' });
+      const pageAnswer = await postWs(`/api/hold/${again.json.run.hold.id}`, { approve: true, as: 'companionUser' });
+      assert.equal(pageAnswer.json.decision, 'PERMIT', 'page and chat answer the same workspace hold');
+    });
+  }
+});
+
+test('fixed tier hints use the policy decision codes and a sensitive read respects the requester group', async () => {
+  await withServer(async (base) => {
+    const ceiling = await post(base, '/api/chat', { message: 'show my itinerary for $60000' });
+    assert.equal(ceiling.json.run.code, 'tier_amount_exceeded');
+    assert.match(ceiling.json.reply, /caps amounts at \$2000/);
+    const tool = await post(base, '/api/chat', { message: 'refund $100' });
+    assert.equal(tool.json.run.code, 'tier_tool_not_allowed');
+    assert.match(tool.json.reply, /premium-only/);
+    const flipped = await post(base, '/api/chat', { message: 'flip demoUser to premium' });
+    assert.equal(flipped.json.run.kind, 'flip');
+    const directory = await (await fetch(base + '/api/directory')).json();
+    assert.deepEqual(directory.groups.demoUser.sort(), ['premiumTier', 'privileged']);
+  });
 });

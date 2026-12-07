@@ -1,0 +1,64 @@
+// Scenario 8's lab-owned hold store and evidence adapter. The same functions serve /api/tool,
+// /api/hold, Mock chat and the stubbed Real tool. No live directory, CIBA or tenant call.
+import { randomUUID } from 'node:crypto';
+import { DEFAULT_TIER, PREMIUM_GROUP, evaluatePolicy } from './delegation.js';
+import { buildHops, newTrace } from './trace.js';
+import { hopsOf } from './hopsOf.js';
+
+const error = (status, code, message) => Object.assign(new Error(message), { status, code });
+const resultFor = (run, mode) => ({ ...run, hopsDemo: hopsOf(run, { mode }) });
+const groupsFor = (state, user) => (state.directory.groupsOf(user));
+const tierFor = (groups) => groups.includes(PREMIUM_GROUP) ? 'Premium' : DEFAULT_TIER;
+
+export function evaluateForUser(workspaces, workspaceId, { token, tool, amount = null, forUser = null, cast, traceParent = null, mode = 'mock', now = Date.now } = {}) {
+  const state = workspaces.state(workspaceId);
+  const directory = state.directory;
+  const groups = groupsFor(state, token.sub);
+  const verdict = evaluatePolicy({ token, groups, tool, amount, forUser, directory });
+  if (verdict.decision !== 'HOLD') {
+    const decision = verdict.decision;
+    const code = verdict.code ?? null;
+    workspaces.record(workspaceId, { tool, amount, decision, code, reason: verdict.reason, receipt: null, blocked: code });
+    const trace = newTrace(traceParent);
+    const stage = decision === 'PERMIT' ? 'policy-permit' : 'policy-deny';
+    const hops = buildHops({ trace, cast, stage, code, reason: verdict.reason, tool, amount, tier: tierFor(groups), user: token.sub, act: token.act, groups });
+    return resultFor({ ok: decision === 'PERMIT', headline: `${decision} · ${code ?? decision.toLowerCase()}`, kind: 'tool',
+      decision, stage: 'policy', code, reason: verdict.reason, tool, amount, user: token.sub, actor: token.act?.sub, forUser,
+      groups, tier: tierFor(groups), traceId: trace.traceId, hops, token: { sub: token.sub, act: token.act, aud: token.aud } }, mode);
+  }
+  if (state.hold) throw error(409, 'hold_pending', 'Another relayed change is already waiting for its owner.');
+  const owner = verdict.owner;
+  const originalTrace = newTrace(traceParent);
+  const groupsSnapshot = [...groups];
+  const hops = buildHops({ trace: originalTrace, cast, stage: 'policy-hold', code: verdict.code, reason: verdict.reason,
+    tool, amount, tier: tierFor(groups), user: token.sub, act: token.act, groups: groupsSnapshot, owner });
+  const hold = { id: randomUUID(), requester: token.sub, owner, tool, actor: token.act?.sub, forUser: owner, amount,
+    tier: tierFor(groups), groups: groupsSnapshot, aud: token.aud, traceId: originalTrace.traceId, hops, createdAt: now() };
+  state.hold = hold;
+  workspaces.record(workspaceId, { tool, amount, decision: 'HOLD', code: verdict.code, reason: verdict.reason, receipt: null,
+    blocked: verdict.code, holdId: hold.id, requestedBy: token.sub, forUser: owner });
+  return resultFor({ ok: false, headline: `HOLD · ${verdict.code}`, kind: 'tool', decision: 'HOLD', stage: 'policy', code: verdict.code,
+    reason: verdict.reason, tool, amount, user: token.sub, actor: token.act?.sub, forUser: owner, groups: groupsSnapshot, tier: hold.tier,
+    requestedBy: token.sub, hold: { id: hold.id, owner }, traceId: hold.traceId, hops, token: { sub: token.sub, act: token.act, aud: token.aud } }, mode);
+}
+
+export function answerForUser(workspaces, workspaceId, { id, approve, as, cast, mode = 'mock' } = {}) {
+  const state = workspaces.state(workspaceId);
+  const hold = state.hold;
+  if (!hold || hold.id !== id) throw error(404, 'no_such_hold', 'No pending hold has that id in this workspace.');
+  if (as !== hold.owner) throw error(403, 'not_owner', `Only ${hold.owner} can answer this hold.`);
+  const decision = approve ? 'PERMIT' : 'DENY';
+  const code = approve ? 'owner_confirmed' : 'owner_declined';
+  const reason = approve ? `${hold.owner} confirmed the relayed change on their own device (simulated).` : `${hold.owner} declined the relayed change on their own device (simulated).`;
+  const token = { sub: hold.requester, act: { sub: hold.actor }, aud: hold.aud };
+  const trace = { traceId: hold.traceId, span: () => randomUUID().replaceAll('-', '').slice(0, 16) };
+  const answer = buildHops({ trace, cast, stage: approve ? 'owner-approved' : 'owner-declined', code, reason, tool: hold.tool, amount: hold.amount,
+    tier: hold.tier, user: hold.requester, act: token.act, groups: hold.groups, owner: hold.owner, ownerOnly: true });
+  const hops = [...hold.hops, ...answer.map((hop, i) => ({ ...hop, n: hold.hops.length + i + 1 }))];
+  workspaces.record(workspaceId, { tool: hold.tool, amount: hold.amount, decision, code, reason, receipt: null, blocked: approve ? null : code,
+    holdId: hold.id, requestedBy: hold.requester, confirmedBy: hold.owner, forUser: hold.owner });
+  state.hold = null;
+  return resultFor({ ok: approve, headline: `${decision} · ${code}`, kind: 'tool', decision, stage: 'policy', code, reason,
+    tool: hold.tool, amount: hold.amount, user: hold.requester, actor: hold.actor, forUser: hold.owner, groups: hold.groups, tier: hold.tier,
+    requestedBy: hold.requester, confirmedBy: hold.owner, hold: { id: hold.id, owner: hold.owner }, traceId: hold.traceId, hops, token }, mode);
+}

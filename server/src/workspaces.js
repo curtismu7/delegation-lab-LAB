@@ -1,5 +1,5 @@
 // Rule 13: a workspace id keeps one visitor's state apart from another's. Per workspace: the
-// directory flips, the recent runs. Bounded in count, size and age.
+// directory flips, the recent runs, and at most one pending owner hold. Bounded in count, size and age.
 export const WORKSPACE_RE = /^[a-z0-9-]{1,40}$/;
 export const DEFAULT_WORKSPACE = 'default';
 export const MAX_RUNS = 20;
@@ -11,7 +11,7 @@ export function workspaceFrom(req) {
 }
 
 export function createWorkspaces({ max = 500, ttlMs = 60 * 60 * 1000, now = Date.now, makeDirectory } = {}) {
-  const map = new Map(); // id -> { runs, at, directory }
+  const map = new Map(); // id -> { runs, at, directory, hold }
   const sweep = () => {
     const t = now();
     // Evict by oldest TOUCH (insertion order lies: a long-lived active workspace is touched
@@ -21,7 +21,7 @@ export function createWorkspaces({ max = 500, ttlMs = 60 * 60 * 1000, now = Date
     const byAge = [...map.entries()].sort((a, b) => a[1].at - b[1].at);
     while (map.size > max) { const [id] = byAge.shift(); map.delete(id); }
   };
-  const blank = () => ({ runs: [], directory: makeDirectory ? makeDirectory() : null, at: now() });
+  const blank = () => ({ runs: [], directory: makeDirectory ? makeDirectory() : null, hold: null, at: now() });
   return {
     state(id) {
       sweep();
@@ -37,7 +37,7 @@ export function createWorkspaces({ max = 500, ttlMs = 60 * 60 * 1000, now = Date
       sweep();
       return v.runs;
     },
-    resetWorkspace(id) { map.delete(id); },
+    resetWorkspace(id) { const hold = map.get(id)?.hold ?? null; map.delete(id); return hold; },
     size() { return map.size; },
   };
 }

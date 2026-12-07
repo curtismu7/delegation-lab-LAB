@@ -36,7 +36,7 @@ export async function runChecks({ env = process.env, cast = DEFAULT_CAST } = {})
     const token = mintDelegatedToken({ userSub: sc.user, agentClientId: sc.actor || 'demo-agent' });
     const gate = validateToken(token, { authorizedActors: sc.authorizedActors ? [...sc.authorizedActors] : ['demo-agent'] });
     if (!gate.valid) return 'DENY' !== sc.expected;
-    return evaluatePolicy({ groups: dir.groupsOf(sc.user), tool: sc.tool, amount: sc.amount }).decision !== sc.expected;
+    return evaluatePolicy({ token, groups: dir.groupsOf(sc.user), tool: sc.tool, amount: sc.amount, forUser: sc.forUser, directory: dir }).decision !== sc.expected;
   }).map((sc) => sc.id);
   add('scenarios', scenarios.length >= 5 && !wrong.length ? 'pass' : 'fail', wrong.length ? `scenarios that do not give their expected decision: ${wrong.join(', ')}` : `${scenarios.length} scenarios each give their expected decision`);
   const facts = raw.facts.filter((f) => !['measured', 'inferred', 'UNVERIFIED'].includes(f.status));
