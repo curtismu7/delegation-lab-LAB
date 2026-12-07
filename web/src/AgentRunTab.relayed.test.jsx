@@ -3,6 +3,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import AgentRunTab from "./AgentRunTab.jsx";
+import { buildHops, newTrace } from "../../server/src/trace.js";
+import { hopsOf } from "../../server/src/hopsOf.js";
+import { VERTICALS } from "../../server/src/cast.js";
 
 const HELD = {
   decision: "HOLD", stage: "policy", code: "owner_confirmation_required",
@@ -14,6 +17,14 @@ const HELD = {
     { n: 2, from: "authz", to: "agent", label: "Ask companionUser to approve on their own device", title: "Ask companionUser to approve on their own device", kind: "ciba-authorize", verdict: "held", mock: true, traceparent: `00-${"a".repeat(32)}-${"2".repeat(16)}-01`, request: { body: "owner" }, response: { body: "WAITING" } },
   ],
 };
+// This is the actual server hopsOf output, not a shortened UI fixture.
+const serverHeld = () => {
+  const trace = newTrace(null);
+  const hops = buildHops({ trace, cast: VERTICALS.airlines, stage: 'policy-hold', code: 'owner_confirmation_required', reason: 'companionUser must confirm on their own device (simulated).', tool: 'update_meal_request', amount: null, tier: 'Standard', user: 'demoUser', act: { sub: 'demo-agent' }, groups: ['privileged'], owner: 'companionUser' });
+  const raw = { decision: 'HOLD', stage: 'policy', code: 'owner_confirmation_required', reason: 'companionUser must confirm on their own device (simulated).', tool: 'update_meal_request', tier: 'Standard', groups: ['privileged'], requestedBy: 'demoUser', hold: { id: 'hold-1', owner: 'companionUser' }, hops };
+  return { ...raw, hopsDemo: hopsOf(raw) };
+};
+
 const finalRun = (approve) => ({
   ...HELD, decision: approve ? "PERMIT" : "DENY", code: approve ? "owner_confirmed" : "owner_declined",
   reason: approve ? "companionUser confirmed the relayed change." : "companionUser declined the relayed change.",
@@ -31,7 +42,8 @@ async function setup(approve, answerRun = null) {
     calls.push({ url, opts });
     const answered = answerRun || finalRun(approve);
     if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ run: HELD }) });
-    if (String(url).includes("/api/hold/hold-1")) return new Promise((resolve) => { resolveAnswer = () => resolve({ ok: true, status: 200, json: async () => ({ run: answered, ...answered }) }); });
+    if (String(url).endsWith("/api/hold")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser" } }) });
+    if (String(url).includes("/api/hold/hold-1")) return new Promise((resolve) => { resolveAnswer = () => resolve({ ok: true, status: 200, json: async () => ({ hold: null, run: answered, ...answered }) }); });
     return Promise.reject(new Error(`unexpected ${url}`));
   });
   render(<AgentRunTab />);
@@ -98,6 +110,56 @@ describe("scenario 8 owner confirmation", () => {
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("WAITING FOR APPROVAL");
     expect(screen.getByTestId("run-record")).toHaveTextContent("Requested bydemoUser");
     expect(screen.getAllByTestId("turn-answer-text").at(-1)).not.toHaveTextContent("undefined");
+  });
+
+  it("renders the server's real six-hop HOLD through tool-held and owner request, beside the chips", async () => {
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser" }, run: serverHeld() }) });
+      return Promise.reject(new Error(`unexpected ${url}`));
+    });
+    render(<AgentRunTab />);
+    await screen.findByTestId("agent-run");
+    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    await screen.findByTestId("owner-approval");
+    expect(screen.getByTestId("wtt")).toBeVisible();
+    expect(screen.getByTestId("wtt-stops")).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("6 of 6 hops"));
+    expect(screen.getByTestId("row-5")).toHaveTextContent("Held · held");
+    expect(screen.getByTestId("row-6")).toHaveTextContent("CIBA request · held");
+    fireEvent.click(screen.getByTestId("row-6"));
+    expect(await screen.findByTestId("step-detail")).toHaveTextContent("Ask companionUser");
+    expect(screen.getByTestId("agent-status")).toHaveTextContent("Waiting for approval");
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "unrelated text" } });
+    expect(screen.getByRole("button", { name: "Send" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps the pending owner card when another prompt produces a different run, then approves the original hold", async () => {
+    const { calls, resolveAnswer } = await setup(true);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser" }, run: { decision: "PERMIT", stage: "policy", code: "allowed", reason: "The itinerary is available.", hops: [], hopsDemo: [] } }) });
+      return originalFetch(url, opts);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Show my itinerary" }));
+    await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent("The itinerary is available"));
+    expect(screen.getByTestId("owner-approval")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Approve as companionUser" }));
+    await waitFor(() => expect(calls.some((call) => String(call.url).includes("/api/hold/hold-1"))).toBe(true));
+    resolveAnswer();
+    await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
+    expect(screen.getByTestId("turns")).toHaveTextContent("Change my companion's meal request to vegetarian");
+  });
+
+  it("clears the owner card when Mock Reset clears the server hold", async () => {
+    await setup(true);
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: null, reply: "Reset: the pending change was DENY reset_while_held." }) });
+      return Promise.reject(new Error(`unexpected ${url}`));
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message the agent" }), { target: { value: "reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
+    expect(screen.getByTestId("wtt")).toBeVisible();
   });
 
   it("Approval after requester-group removal completes DENY evidence and updates the run record", async () => {

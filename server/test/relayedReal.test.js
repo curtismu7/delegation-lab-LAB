@@ -67,7 +67,7 @@ test('D8: Real HOLD evidence has hops, token context and a pending hold for the 
     assert.equal(held.json.run.hopsDemo.at(-2).kind, 'tool-held');
     assert.equal(held.json.run.hopsDemo.at(-2).verdict, 'held');
     assert.equal(held.json.run.hopsDemo.at(-1).kind, 'ciba-authorize');
-    assert.equal(hopsOf(held.json.run).find((hop) => hop.kind === 'policy-check' && hop.response.body.startsWith('HOLD')).verdict, 'held', 'a policy HOLD is held, not skipped');
+    assert.equal(hopsOf(held.json.run).find((hop) => hop.kind === 'policy-check' && hop.response.body.startsWith('HOLD')).verdict, 'ok', 'the policy completed; only the tool waits');
     assert.equal(held.json.run.token.sub, 'demoUser');
     assert.deepEqual(held.json.run.hopsDemo.map((hop) => hop.mock), [false, false, false, false, false, false]);
   }, { workspaces, sdk: sdkStub(log), mode: 'real', env: stubEnv });

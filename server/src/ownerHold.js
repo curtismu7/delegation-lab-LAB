@@ -14,8 +14,6 @@ const authorizedActorsFor = (cast) => [...new Set([cast.castClientId, 'demo-agen
 export function evaluateForUser(workspaces, workspaceId, { token, tool, amount = null, forUser = null, cast, traceParent = null, mode = 'mock', now = Date.now } = {}) {
   const state = workspaces.state(workspaceId);
   const directory = state.directory;
-  // validateToken permits act:null for non-delegated calls; a relayed owner hold requires delegation.
-  if (token?.act == null) throw error(401, 'invalid_act', 'A relayed owner hold requires a delegated act claim.');
   const groups = groupsFor(state, token.sub);
   const verdict = evaluatePolicy({ token, groups, tool, amount, forUser, directory });
   if (verdict.decision !== 'HOLD') {
@@ -29,6 +27,9 @@ export function evaluateForUser(workspaces, workspaceId, { token, tool, amount =
       decision, stage: 'policy', code, reason: verdict.reason, tool, amount, user: token.sub, actor: token.act?.sub, forUser,
       groups, tier: tierFor(groups), traceId: trace.traceId, hops, token: { sub: token.sub, act: token.act, aud: token.aud } }, mode);
   }
+  // A relayed owner hold always requires delegation. Non-HOLD tools keep validateToken's normal
+  // handling of a non-delegated token and produce their usual decision, evidence and run record.
+  if (token?.act == null) throw error(401, 'invalid_act', 'A relayed owner hold requires a delegated act claim.');
   if (state.hold) throw error(409, 'hold_pending', 'Another relayed change is already waiting for its owner.');
   const owner = verdict.owner;
   const originalTrace = newTrace(traceParent);

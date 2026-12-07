@@ -128,6 +128,19 @@ test('real mode: meta is honest about the key; the mode gate still answers 409 u
   });
 });
 
+test('real /api/chat catch path keeps internal SDK failures generic', async () => {
+  const marker = 'private-SDK-diagnostic-not-for-clients';
+  const sdk = class {
+    messages = { create: async () => Object.defineProperty({}, 'content', { get() { throw new Error(marker); } }) };
+  };
+  await withServer(async (base) => {
+    const response = await post(base, '/api/chat', { message: 'show my itinerary' });
+    assert.equal(response.status, 500);
+    assert.deepEqual(response.json, { error: 'internal_error' });
+    assert.equal(JSON.stringify(response.json).includes(marker), false);
+  }, { env: { AI_ANTHROPIC_API_KEY: 'sk-test-DO-NOT-LEAK' }, sdk, mode: 'real' });
+});
+
 test('real with a key: meta reports configured + model, and never the key itself', async () => {
   await withServer(async (base) => {
     const meta = await (await fetch(base + '/api/chat/meta')).json();

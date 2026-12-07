@@ -142,6 +142,12 @@ export function createApp({
     return res.status(verdict.decision === 'HOLD' ? 202 : verdict.decision === 'PERMIT' ? 200 : 403).json({ ...verdict, workspace: ws });
   }));
 
+  // The owner card follows this workspace's actual pending hold, not whichever run is displayed.
+  api.get('/hold', withWorkspace((ws, _req, res) => {
+    const hold = store.state(ws).hold;
+    res.json({ hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null, workspace: ws });
+  }));
+
   // The record's owner answers this workspace's one pending hold. No token or actor is trusted here:
   // the validated hold captured both when policy created it.
   api.post('/hold/:id', withWorkspace((ws, req, res) => {
@@ -153,7 +159,7 @@ export function createApp({
     try {
       const verdict = answerForUser(store, ws, { id: req.params.id, approve: body.approve, as, cast: castFor(req), traceParent: req.headers.traceparent, mode: modeFrom(env) });
       res.set('traceparent', verdict.hops[0].traceparent);
-      return res.json({ ...verdict, workspace: ws });
+      return res.json({ ...verdict, hold: null, workspace: ws });
     } catch (error) {
       return res.status(error.status || 500).json({ error: error.code || 'internal_error', detail: error.message });
     }

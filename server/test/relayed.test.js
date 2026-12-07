@@ -52,10 +52,15 @@ test('AC2-5: one owner-only hold approves or declines, with attributable runs an
       assert.equal(held.json.stage, 'policy');
       assert.equal(held.json.hold.owner, 'companionUser');
       assert.equal(held.json.requestedBy, 'demoUser');
+      const pending = await (await fetch(`${base}/api/hold`, { headers: { 'x-workspace': 'relayed' } })).json();
+      assert.deepEqual(pending, { hold: { ...held.json.hold, requester: 'demoUser' }, workspace: 'relayed' });
       const heldHops = hopsOf(held.json);
-      assert.deepEqual(heldHops.slice(-2).map((h) => h.kind), ['tool-held', 'ciba-authorize']);
-      assert.equal(heldHops.find((h) => h.kind === 'tool-held').verdict, 'held');
-      assert.equal(heldHops.find((h) => h.kind === 'policy-check' && h.response.body.startsWith('HOLD')).verdict, 'held', 'a policy HOLD is held, not skipped');
+      assert.equal(heldHops.length, 6);
+      const heldHopsJson = held.json.hopsDemo;
+      assert.deepEqual(heldHopsJson.slice(-2).map((h) => h.kind), ['tool-held', 'ciba-authorize']);
+      assert.equal(heldHopsJson.find((h) => h.kind === 'tool-held').verdict, 'held');
+      assert.equal(heldHopsJson.find((h) => h.kind === 'policy-check' && h.response.body.startsWith('HOLD')).verdict, 'ok', 'the policy completed its HOLD decision; only the tool hop pauses');
+      assert.equal(heldHopsJson.findIndex((h) => h.verdict === 'held'), 4, 'all six server hops remain revealable; tool-held is the only pause');
       for (const hop of heldHops) assert.deepEqual(validateHop(hop, catalog), [], hop.kind);
 
       const notOwner = await post(base, `/api/hold/${held.json.hold.id}`, { approve: true, as: 'demoUser' });
@@ -162,6 +167,14 @@ test('D5 approval keeps the original token expiry and revalidates the lab actor 
     assert.equal(answered.json.code, 'unauthorized_actor');
     assert.equal(answered.json.hopsDemo.some((hop) => hop.kind === 'tool-dispatched'), false);
     const missingDelegation = { ...(await consent(base, 'missing-act')).json.token, act: null };
+    const ordinaryRead = await post(base, '/api/tool', { token: missingDelegation, tool: VERTICALS.airlines.castReadTool }, 'missing-act');
+    assert.equal(ordinaryRead.status, 200, 'act:null is not hidden inside an owner-hold request');
+    assert.equal(ordinaryRead.json.decision, 'PERMIT');
+    assert.equal(ordinaryRead.json.hops.length > 0, true);
+    assert.equal(ordinaryRead.json.hopsDemo.length > 0, true);
+    const readRuns = await (await fetch(`${base}/api/runs`, { headers: { 'x-workspace': 'missing-act' } })).json();
+    assert.equal(readRuns.runs.at(-1).tool, VERTICALS.airlines.castReadTool);
+    assert.equal(readRuns.runs.at(-1).decision, 'PERMIT');
     const rejected = await relay(base, 'missing-act', missingDelegation);
     assert.equal(rejected.status, 401);
     assert.equal(rejected.json.error, 'invalid_act');

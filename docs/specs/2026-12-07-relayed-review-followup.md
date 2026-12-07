@@ -1,9 +1,16 @@
 # Relayed-change review follow-up spec
 
-**Status:** draft **Owner:** repository owner
+**Status:** six third-review findings implemented and locally verified; PR #43 remains draft and unmerged **Owner:** repository owner
 
 ## Goal
 Resolve the eight findings in Claude's second PR #43 review while preserving the owner-confirmed delegation contract. The PR remains draft and unmerged until a clean Claude PR re-review and the owner's live Real check; merging belongs to Claude only.
+
+## Third-review acceptance criteria
+1. A pending real server HOLD reveals all six hops: its policy evaluation is `ok`, `tool-held` is the first pausing hop, and the server-produced hop list is rendered in the UI regression.
+2. `act: null` produces the ordinary PERMIT/DENY policy result for a non-HOLD tool; only a policy HOLD is rejected as `invalid_act` before a hold is created.
+3. Pending owner interaction and all original "What to type" chips remain visible together without a vendored-kit edit.
+4. Owner-card visibility is refreshed from the workspace server's pending hold after chat, answer and Reset, independently of whichever run is displayed. Unrelated chat retains it; Mock Reset removes it; approval addresses the captured original turn.
+5. Evidence text reports **0 clean / 5 drift / 3 enforced FAIL**, not five passing states. An unexpected `/api/chat` error returns generic `internal_error` without its internal message and without a production error hook.
 
 ## Acceptance criteria
 1. A Real or Mock chat response without `run` displays its reply and leaves the prior run, evidence and owner card unchanged; a UI regression covers both a model answer and `hold_pending`.
@@ -28,12 +35,13 @@ Live model/tenant calls, shared-kit re-vendoring, vendored-kit upgrades, pins, c
 Existing `AgentError` and lab `{status, code}` HTTP shapes; generic handling of unexpected errors; per-workspace holds; the retained shared-kit reveal BLOCKED disclosure; four honest Real stub tests (three scenarios plus the actual second-call `hold_pending` lab-tool error).
 
 ## Verification plan
-Run failing-first narrow regressions, full server and web suites, production build, doctor, Postman and UI checks, then browser-check the Mock interaction with screenshots. Push only after re-reading the remote head, keep CI green, obtain another Claude PR review, and leave the owner's live Real step outstanding.
+Run failing-first narrow regressions, full server and web suites, production build, doctor, Postman and UI checks, then browser-check the Mock interaction with screenshots. Re-read the remote head and push once without force; leave the PR draft and unmerged, the latest review as **Third review at fe4091e: not clean**, and the owner's live Real step outstanding. Do not request or wait for another review in this task.
 
 ## Verification evidence
 
-- Full local gate: **106 server**, **591 web passed + 1 intentional todo**, **21 script tests**; production build **694 modules**, doctor **14/14**, Postman **11/11 assertions**.
-- Four in-process Real tests pass. All three scenario tests independently fail with the Real branch deleted; expiry, captured-actor and malformed-`act` mutations fail their focused regressions. Temporary source edits were restored byte-for-byte.
-- Enforced UI patterns pass all five checked agent/gate/diagram/talk states including P9; the three inherited base P10 failures remain disclosed in the PR body.
-- Chromium **50/50 checks**, including retained owner card/evidence after both run-less replies, original-hold approval, `approves.` and `approved`; desktop/mobile, light/dark screenshots inspected.
-- Air was unreachable, so this verification ran locally one command at a time. No live model or tenant was called.
+- Failing-first third-review regressions cover HOLD evidence, HOLD-only malformed `act`, card/chips coexistence, unrelated and run-less replies, Mock Reset and the generic `/api/chat` error. Focused final UI file: **8/8**; full gate: **107 server**, **594 web passed + 1 intentional todo**, **21 script tests**.
+- Production build **694 modules**, doctor **14/14**, generators with no artifact drift, Postman **11/11 assertions against a fresh isolated server**, canonical stylesheet/pin and no-attribution checks pass.
+- Four in-process Real tests pass; no live model or tenant was called. Earlier expiry, captured-actor and malformed-`act` mutation proofs retain their failing-first regressions.
+- Direct checker execution against the real worktree path reports **0 clean / 5 drift / 3 enforced FAIL** (gate, diagram, talk: inherited P10); it exits 1. The agent/card changes are not presented as five passing UI states. Advisory `T5, S1` remains disclosed. The shared-kit hold disclosure remains: **BLOCKED: shared kit, useRevealedHops pauses on an answered held hop**.
+- Chromium **7/7 checks**, no page errors: all six real-server HOLD hops, readable tool/CIBA detail, card and five chips together, usable composer, unrelated reply retaining the original-turn card and original approval, Mock Reset, top-menu Reset, and desktop/mobile light/dark layouts without horizontal overflow. All four screenshots inspected; the temporary Mock server was stopped.
+- Air was unreachable, so verification ran locally one command at a time. `Real: wired and stub-tested (4 Real tests) | BLOCKED: owner's live Real check`. Latest PR review remains **Third review at fe4091e: not clean**; no re-review or merge was requested.

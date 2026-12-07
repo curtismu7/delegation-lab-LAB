@@ -75,8 +75,10 @@ export function mountChat(app, { getMode, env = process.env, workspaces, configF
     res.set('Cache-Control', 'no-store');
     if ((getMode?.() ?? 'mock') !== 'real') {
       const out = mockTurn({ message: b.message, history: b.history, workspaces, workspaceId });
-      if (out.error) return res.status(out.error.status).json({ error: out.error.code, message: out.error.message });
-      return res.json({ mode: 'mock', reply: out.reply, ...(out.run ? { run: out.run } : {}) });
+      const hold = workspaces.state(workspaceId).hold;
+      const pending = { hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null };
+      if (out.error) return res.status(out.error.status).json({ error: out.error.code, message: out.error.message, ...pending });
+      return res.json({ mode: 'mock', reply: out.reply, ...pending, ...(out.run ? { run: out.run } : {}) });
     }
     const cfg = agentConfig(env, { envPrefix: 'AI' });
     if (!cfg.configured) return res.status(503).json({ error: 'agent_not_configured', message: cfg.reason });
@@ -95,7 +97,8 @@ export function mountChat(app, { getMode, env = process.env, workspaces, configF
         ].join(' '), ...(sdk ? { sdk } : {}) },
       );
       const run = [...out.steps].reverse().find((step) => step.run)?.run;
-      res.json({ mode: 'real', reply: out.reply, steps: out.steps, ...(run ? { run } : {}), ...(out.stopped ? { stopped: out.stopped } : {}) });
+      const hold = workspaces.state(workspaceId).hold;
+      res.json({ mode: 'real', reply: out.reply, steps: out.steps, hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null, ...(run ? { run } : {}), ...(out.stopped ? { stopped: out.stopped } : {}) });
     } catch (e) {
       if (e instanceof AgentError) return res.status(e.status).json({ error: e.code, message: e.message });
       if (!(e instanceof AgentError) && e?.code && Number.isInteger(e.status)) return res.status(e.status).json({ error: e.code, message: e.message });
