@@ -106,7 +106,7 @@ describe("scenario 8 owner confirmation", () => {
     expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops");
     expect(screen.getByTestId("now-line")).toHaveTextContent("Stopped");
     expect(screen.getByTestId("agent-status")).toHaveTextContent("Refused");
-    expect(screen.getByTestId("sdp-narrative")).toHaveTextContent("approval revalidation refused the relayed change");
+    await waitFor(() => expect(screen.getByTestId("sdp-narrative")).toHaveTextContent("approval revalidation refused the relayed change"));
     expect(screen.getByTestId("now-announce").textContent).not.toContain("Waiting HOLD");
     expect(screen.getAllByText(/Ask companionUser/).length).toBeGreaterThan(0);
   });
