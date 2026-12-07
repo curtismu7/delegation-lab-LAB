@@ -22,6 +22,7 @@ export const TIERS = {
 export const DEFAULT_TIER = 'Standard';
 export const REQUIRED_GROUP = 'privileged';
 export const PREMIUM_GROUP = 'premiumTier';
+const OWNER_TOOLS = new Set(['update_meal_request', 'update_contact_details']);
 
 export class DelegationInputError extends Error {
   constructor(code, detail) { super(detail); this.code = code; }
@@ -107,11 +108,12 @@ export function validateToken(token, { authorizedActors = null, upstreamAudience
  * The policy decision for a gated tool call.
  * Order mirrors the app: group gate FIRST (UC9: not in the required group → DENY regardless of
  * scopes), then the tier capability guard (UC21: restricted tool or amount over the tier
- * ceiling → DENY), then PERMIT. The token must already be gateway-valid.
+ * ceiling → DENY), then the owner of the record named by forUser (unknown_owner → DENY,
+ * a different owner → HOLD), then PERMIT. The token must already be gateway-valid.
  *
- * @returns {{ decision: 'PERMIT'|'DENY', code: string|null, reason: string }}
+ * @returns {{ decision: 'PERMIT'|'DENY'|'HOLD', code: string|null, reason: string, owner?: string }}
  */
-export function evaluatePolicy({ token, groups, requiredGroup = REQUIRED_GROUP, tierPolicy = TIERS, defaultTier = DEFAULT_TIER, tool = null, amount = null, premiumGroup = PREMIUM_GROUP } = {}) {
+export function evaluatePolicy({ token = {}, groups, requiredGroup = REQUIRED_GROUP, tierPolicy = TIERS, defaultTier = DEFAULT_TIER, tool = null, amount = null, premiumGroup = PREMIUM_GROUP, forUser = null, directory = null } = {}) {
   const list = Array.isArray(groups) ? groups.map((g) => clean(g, LIMITS.group)) : [];
   if (!list.includes(requiredGroup)) {
     return {
@@ -137,6 +139,12 @@ export function evaluatePolicy({ token, groups, requiredGroup = REQUIRED_GROUP, 
       code: 'tier_amount_exceeded',
       reason: `Entitlement-tier capability — $${amt} exceeds the "${tier}" tier ceiling of $${cfg.maxAmountUsd}. Premium members have a $${tierPolicy.Premium.maxAmountUsd} ceiling; Standard is capped at $${tierPolicy.Standard.maxAmountUsd}. Promote the user in the directory and the next call moves.`,
     };
+  }
+  const owner = clean(forUser == null || forUser === '' ? token.sub : forUser, LIMITS.clientId);
+  if (OWNER_TOOLS.has(tool) && owner !== clean(token.sub, LIMITS.clientId)) {
+    const known = directory?.knownUser ? directory.knownUser(owner) : (directory && directory.groupsOf(owner).length > 0);
+    if (!known) return { decision: 'DENY', code: 'unknown_owner', reason: `The record owner "${owner}" is not in the directory.` };
+    return { decision: 'HOLD', code: 'owner_confirmation_required', owner, reason: `The token subject "${clean(token.sub, LIMITS.clientId)}" is not the record owner "${owner}"; ${owner} must confirm on their own device (simulated).` };
   }
   return { decision: 'PERMIT', code: null, reason: `user tier "${tier}" permits ${tool ? `tool "${tool}"` : 'the call'}${amt !== null ? ` at $${amt}` : ''} (ceiling $${cfg.maxAmountUsd})` };
 }
@@ -168,6 +176,7 @@ export function createDirectory({ members = ['demoUser'], premiumMembers = [] } 
       return this.groupsOf(u);
     },
     all() { return Object.fromEntries([...groups.entries()].map(([u, g]) => [u, [...g]])); },
+    knownUser(user) { return groups.has(clean(user, LIMITS.clientId)); },
     reset() { return createDirectory({ members, premiumMembers }); },
   };
 }

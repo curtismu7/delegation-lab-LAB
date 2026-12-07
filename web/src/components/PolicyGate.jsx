@@ -158,7 +158,7 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
   }, [story, onRun, vertical]);
 
   useEffect(() => { setRun(null); onRun?.(null); }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { runScenario(id); }, [id, resetSignal, runScenario]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (scenario.id === "relayed-change") { setRun(null); onRun?.(null); return; } runScenario(id); }, [id, resetSignal, runScenario]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="gate">
@@ -168,6 +168,7 @@ export default function PolicyGate({ story, resetSignal, requestedId, onSelect, 
           {story.scenarios.map((s) => <button key={s.id} type="button" aria-pressed={s.id === id} onClick={() => { setId(s.id); if (onSelect) onSelect(s.id); }}>{s.title}</button>)}
         </div>
         <p className="lesson" data-testid="lesson">{scenario.lesson}</p>
+        {scenario.id === "relayed-change" && <p className="muted" data-testid="relayed-agent-note">Run this one in the agent tab.</p>}
       </section>
       <section className="panel" aria-labelledby="res-h">
         <h2 id="res-h"><span className="step-num" aria-hidden="true">2</span>Decision</h2>

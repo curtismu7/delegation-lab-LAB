@@ -14,6 +14,16 @@ const parse = (text, fallback) => {
 };
 
 function verdictFor(hop, result) {
+  // The policy finished deciding HOLD. Only the tool hop pauses for its owner, so the reveal
+  // continues through the tool-held and owner-request evidence in an unanswered run.
+  if (/^HOLD(?:\n|$)/.test(hop.response)) return 'ok';
+  if (/HELD:/.test(hop.response)) return 'held';
+  // An answered owner request is complete, not a cached permit: approval can still fail revalidation.
+  if (/WAITING:/.test(hop.response)) return result.confirmedBy ? 'ok' : 'held';
+  if (/DECLINED/.test(hop.response)) return 'deny';
+  if (/^Owner answered:/.test(hop.label)) return hop.response.includes('owner_confirmed') ? 'ok' : 'deny';
+  if (/APPROVED/.test(hop.response)) return 'ok';
+  if (hop.label.startsWith('DENY:')) return 'deny';
   if (hop.label.startsWith('Refused') || /REJECTED/.test(hop.response)) return 'deny';
   if (/HTTP\/1.1 401/.test(hop.response)) return 'deny';
   // A permitted run: the call reached the gateway, the gateway validated, the policy decided.
@@ -34,11 +44,19 @@ function kindFor(hop, result) {
   if (hop.label.startsWith('Refused at the gateway')) return 'tool-refused';
   if (hop.label.startsWith('PERMIT: dispatch')) return 'tool-dispatched';
   if (hop.label.startsWith('Refused at the policy')) return 'tool-refused';
+  if (hop.label.startsWith('HOLD:')) return 'tool-held';
+  if (hop.label.startsWith('Ask ')) return 'ciba-authorize';
+  if (hop.label.startsWith('Owner answered:')) return 'ciba-poll';
+  if (hop.label.startsWith('PERMIT after owner confirmation')) return 'tool-dispatched';
+  if (hop.label.startsWith('DENY:')) return 'tool-refused';
   if (hop.label.startsWith('Tool answered')) return 'agent-reply';
   return 'api-call';
 }
 
 function decisionOf(hop, result) {
+  if (/HELD:|WAITING:/.test(hop.response)) return { outcome: 'HOLD', by: 'policy', reasons: [hop.response] };
+  if (/DECLINED/.test(hop.response)) return { outcome: 'DENY', by: 'policy', reasons: [hop.response] };
+  if (/APPROVED/.test(hop.response)) return { outcome: 'PERMIT', by: 'policy', reasons: [hop.response] };
   if (/REJECTED|401/.test(hop.response)) return { outcome: 'DENY', by: 'gateway', reasons: [result.reason] };
   if (/PERMIT|DENY/.test(hop.response)) return { outcome: /PERMIT/.test(hop.response) ? 'PERMIT' : 'DENY', by: 'policy', reasons: [result.reason] };
   return null;

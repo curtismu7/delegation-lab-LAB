@@ -20,6 +20,8 @@ import { buildHops, newTrace } from './trace.js';
 import { createWorkspaces, workspaceFrom } from './workspaces.js';
 import { mountChat } from './chatRoutes.js';
 import { mountShelfRoute } from './shelfLink.js';
+import { answerForUser, evaluateForUser } from './ownerHold.js';
+import { resetTurn } from './chatMock.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = process.env.WEB_DIST || path.resolve(HERE, '../../web/dist');
@@ -30,10 +32,11 @@ const DEMO_AGENT = 'demo-agent';
 
 export function createApp({
   health = createHealth(), configFile = CONFIG, hosted = false,
-  workspaces = createWorkspaces(),
-  directory = createDirectory({ members: ['demoUser', 'premiumUser'] }),
-  env = process.env,
+  workspaces,
+  directory = createDirectory({ members: ['demoUser', 'premiumUser', 'companionUser'] }),
+  env = process.env, sdk, mode,
 } = {}) {
+  const store = workspaces ?? createWorkspaces({ makeDirectory: () => directory.reset() });
   const app = express();
   app.disable('x-powered-by');
   app.use(hostCheck);
@@ -71,7 +74,7 @@ export function createApp({
   // The live directory board (UC9A): every workspace starts from the shared seed; flips are
   // per workspace so one visitor's demo never moves another's board.
   api.get('/directory', withWorkspace((ws, req, res) => {
-    const v = workspaces.state(ws);
+    const v = store.state(ws);
     const dir = v.directory || directory;
     res.json({ groups: dir.all(), workspace: ws, demoAgent: DEMO_AGENT });
   }));
@@ -81,11 +84,11 @@ export function createApp({
     if (typeof body.user !== 'string' || !body.user.trim()) return res.status(400).json({ error: 'user_required', detail: 'body.user must be non-empty text' });
     if (typeof body.inGroup !== 'boolean') return res.status(400).json({ error: 'bad_request', detail: 'body.inGroup must be a boolean' });
     if (body.premium !== undefined && typeof body.premium !== 'boolean') return res.status(400).json({ error: 'bad_request', detail: 'body.premium must be a boolean' });
-    const v = workspaces.state(ws);
-    const dir = v.directory || createDirectory({});
+    const v = store.state(ws);
+    const dir = v.directory || directory.reset();
     const groups = dir.setMembership(body.user.trim().slice(0, LIMITS.clientId), { inGroup: body.inGroup, premium: !!body.premium });
     v.directory = dir;
-    workspaces.record(ws, { tool: 'directory-flip', amount: null, decision: 'FLIPPED', reason: `${body.user.trim()} -> ${groups.join(', ') || '(no groups)'}`, receipt: null, blocked: null });
+    store.record(ws, { tool: 'directory-flip', amount: null, decision: 'FLIPPED', reason: `${body.user.trim()} -> ${groups.join(', ') || '(no groups)'}`, receipt: null, blocked: null });
     return res.json({ user: body.user.trim(), groups, workspace: ws });
   }));
 
@@ -96,8 +99,8 @@ export function createApp({
     const user = typeof body.user === 'string' && body.user.trim() ? body.user.trim().slice(0, LIMITS.clientId) : 'demoUser';
     const agent = typeof body.agent === 'string' && body.agent.trim() ? body.agent.trim().slice(0, LIMITS.clientId) : DEMO_AGENT;
     const token = mintDelegatedToken({ userSub: user, agentClientId: agent, now: () => Date.now() });
-    const v = workspaces.state(ws);
-    workspaces.record(ws, { tool: 'consent-exchange', amount: null, decision: 'MINTED', reason: `delegated token: sub=${token.sub}, act=${token.act.sub}`, receipt: null, blocked: null });
+    const v = store.state(ws);
+    store.record(ws, { tool: 'consent-exchange', amount: null, decision: 'MINTED', reason: `delegated token: sub=${token.sub}, act=${token.act.sub}`, receipt: null, blocked: null });
     return res.json({ token, workspace: ws });
   }));
 
@@ -114,39 +117,63 @@ export function createApp({
       amount = Number(body.amount);
       if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000) return res.status(400).json({ error: 'bad_amount', detail: 'amount must be a non-negative number within range' });
     }
-    const v = workspaces.state(ws);
+    const v = store.state(ws);
     const dir = v.directory || directory;
 
     // 1. Gateway: validate the delegated token chain.
     const authorizedActors = [DEMO_AGENT];
     const gate = validateToken(body.token, { authorizedActors, upstreamAudiences: ['mcp-weather.internal'], now: () => Date.now() });
     if (!gate.valid) {
-      workspaces.record(ws, { tool, amount, decision: 'DENY', reason: gate.reason, receipt: null, blocked: gate.code });
+      store.record(ws, { tool, amount, decision: 'DENY', reason: gate.reason, receipt: null, blocked: gate.code });
       const trace = newTrace(req.headers.traceparent);
       const hops = buildHops({ trace, cast: castFor(req), stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, tier: null });
       res.set('traceparent', hops[0].traceparent);
       return res.status(401).json({ decision: 'DENY', stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, workspace: ws, traceId: trace.traceId, hops });
     }
 
-    // 2. Policy: group gate, then tier.
-    const user = String(body.token.sub || '').slice(0, LIMITS.clientId);
-    const groups = dir.groupsOf(user);
-    const verdict = evaluatePolicy({ groups, tool, amount });
-    workspaces.record(ws, { tool, amount, decision: verdict.decision, reason: verdict.reason, receipt: null, blocked: verdict.code });
-    const trace = newTrace(req.headers.traceparent);
-    const tier = groups.includes(PREMIUM_GROUP) ? 'Premium' : DEFAULT_TIER;
-    const hops = buildHops({ trace, cast: castFor(req), stage: verdict.decision === 'PERMIT' ? 'policy-permit' : 'policy-deny', code: verdict.code, reason: verdict.reason, tool, amount, tier, user, act: body.token.act, groups });
-    res.set('traceparent', hops[0].traceparent);
-    return res.status(verdict.decision === 'PERMIT' ? 200 : 403).json({
-      decision: verdict.decision, stage: 'policy', code: verdict.code, reason: verdict.reason,
-      tool, amount, user, groups, tier, workspace: ws, traceId: trace.traceId, hops,
-    });
+    // 2. Policy: group gate, then tier, then the record owner. The same helper serves chat.
+    let verdict;
+    try {
+      verdict = evaluateForUser(store, ws, { token: body.token, tool, amount, forUser: body.forUser, cast: castFor(req), traceParent: req.headers.traceparent, mode: modeFrom(env) });
+    } catch (error) {
+      return res.status(error.status || 500).json({ error: error.code || 'internal_error', detail: error.message });
+    }
+    res.set('traceparent', verdict.hops[0].traceparent);
+    return res.status(verdict.decision === 'HOLD' ? 202 : verdict.decision === 'PERMIT' ? 200 : 403).json({ ...verdict, workspace: ws });
   }));
 
-  api.get('/runs', withWorkspace((ws, _req, res) => res.json(workspaces.runs(ws))));
-  // Reset clears this workspace's directory flips and runs.
+  // The owner card follows this workspace's actual pending hold, not whichever run is displayed.
+  api.get('/hold', withWorkspace((ws, _req, res) => {
+    const hold = store.state(ws).hold;
+    res.json({ hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null, workspace: ws });
+  }));
+
+  // The record's owner answers this workspace's one pending hold. No token or actor is trusted here:
+  // the validated hold captured both when policy created it.
+  api.post('/hold/:id', withWorkspace((ws, req, res) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.approve !== 'boolean') {
+      return res.status(400).json({ error: 'bad_approve', detail: 'body.approve must be a boolean' });
+    }
+    const as = typeof body.as === 'string' ? body.as.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, LIMITS.clientId) : '';
+    try {
+      const verdict = answerForUser(store, ws, { id: req.params.id, approve: body.approve, as, cast: castFor(req), traceParent: req.headers.traceparent, mode: modeFrom(env) });
+      res.set('traceparent', verdict.hops[0].traceparent);
+      return res.json({ ...verdict, hold: null, workspace: ws });
+    } catch (error) {
+      return res.status(error.status || 500).json({ error: error.code || 'internal_error', detail: error.message });
+    }
+  }));
+
+  api.get('/runs', withWorkspace((ws, _req, res) => res.json(store.runs(ws))));
+  // Reset/Start over records a pending hold as DENY before clearing this workspace's directory and runs.
   api.post('/reset', withWorkspace((ws, _req, res) => {
-    workspaces.resetWorkspace(ws);
+    store.state(ws);
+    const hold = store.resetWorkspace(ws);
+    resetTurn(ws);
+    if (hold) store.record(ws, { tool: hold.tool, amount: hold.amount, decision: 'DENY', code: 'reset_while_held', blocked: 'reset_while_held',
+      reason: `Start over denied the pending change for ${hold.owner} before clearing the workspace.`, receipt: null,
+      holdId: hold.id, requestedBy: hold.requester, forUser: hold.owner });
     res.json({ reset: 'ok', workspace: ws });
   }));
 
@@ -154,17 +181,19 @@ export function createApp({
   // The header "Shelf" button: GET /api/shelf. Before the 404 handler and outside the web-build check, so it answers without a build.
   mountShelfRoute(api, { env });
   // The chat agent (rule 31): the presenter drives this lab's flow in words. Before the 404 handler.
-  mountChat(api, { getMode: modeFrom, env, workspaces, configFile });
+  mountChat(api, { getMode: () => mode ?? modeFrom(env), env, workspaces: store, configFile, workspaceFrom, sdk });
   api.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use('/api', api);
   // Errors become short JSON. Express's default handler would send an HTML stack trace with absolute file paths.
-  // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
+  // Express Router 4 skips remaining non-error middleware after next(err), so this handler is shared below too.
+  const errorHandler = (err, _req, res, _next) => {
     const status = Number(err?.status || err?.statusCode);
     if (status === 413) return res.status(413).json({ error: 'payload_too_large' });
     if (status >= 400 && status < 500) return res.status(status).json({ error: 'bad_request' });
     return res.status(500).json({ error: 'internal_error' });
-  });
+  };
+  api.use(errorHandler);
+  app.use(errorHandler);
 
   if (fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
     app.use(express.static(WEB_DIST));

@@ -286,6 +286,94 @@
           "response": []
         },
         {
+          "name": "Relayed change waits for its owner (HOLD)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Relayed change waits for its owner (HOLD)\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  pm.expect(pm.response.json().decision).to.eql('HOLD');",
+                  "  pm.expect(pm.response.json().hold.owner).to.eql('companionUser');",
+                  "  pm.collectionVariables.set('HOLD_ID', pm.response.json().hold.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"token\": {{DELEGATED_TOKEN}}, \"tool\": \"update_meal_request\", \"forUser\": \"companionUser\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{LAB_BASE}}/api/tool",
+              "host": [
+                "{{LAB_BASE}}"
+              ],
+              "path": [
+                "api",
+                "tool"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Owner confirms the relayed change (PERMIT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Owner confirms the relayed change (PERMIT)\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('PERMIT');",
+                  "  pm.expect(pm.response.json().code).to.eql('owner_confirmed');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approve\": true,\n  \"as\": \"companionUser\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{LAB_BASE}}/api/hold/{{HOLD_ID}}",
+              "host": [
+                "{{LAB_BASE}}"
+              ],
+              "path": [
+                "api",
+                "hold",
+                "{{HOLD_ID}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
           "name": "Decision runs",
           "event": [
             {
@@ -370,6 +458,10 @@
     {
       "key": "DELEGATED_TOKEN",
       "value": "filled by the Consent request's test script"
+    },
+    {
+      "key": "HOLD_ID",
+      "value": "filled by the relayed-change HOLD response"
     }
   ]
 }

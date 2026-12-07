@@ -72,10 +72,11 @@ If the port is taken:
 5. **UC21: Standard tier cannot invoke the premium `issue_refund`** — a distinct `tier_tool_not_allowed` reason.
 6. **UC21: promote to Premium, the same call now permits** — adding `premiumTier` expands the tools and raises the ceiling.
 7. **UC21: a $60000 `issue_refund` exceeds even the Premium ceiling** — `tier_amount_exceeded`.
+8. **RELAYED: a change made for another passenger is held until they confirm** — run this one in Agent chat: `companionUser` approves or declines on the simulated owner device.
 
 ## Surface
 
-- `POST /api/consent` — mint the delegated token (mock). `POST /api/tool` — the gated tool call: 401 = refused at the gateway, 403 = policy DENY, 200 = PERMIT (the decision, reason, tier and W3C-traceparent hops are the answer). Without a `tool` the airline read tool is used.
+- `POST /api/consent` — mint the delegated token (mock). `POST /api/tool` — the gated tool call: 401 = refused at the gateway, 403 = policy DENY, 200 = PERMIT, 202 = owner HOLD (the decision, reason, tier and W3C-traceparent hops are the answer). Without a `tool` the airline read tool is used. `POST /api/hold/:id` with `{ approve, as }` answers a pending hold only as its owner.
 - `GET /api/directory`, `POST /api/directory/flip` — the live directory board (per workspace).
 - `GET /api/scenarios` (optional `?vertical=`) — the story as data. `GET /api/diagram` — the diagram-studio data. `GET /api/runs`, `POST /api/reset`, `GET /api/info`, `POST /api/mode` (409 when Real is unconfigured), `GET /api/health` — `demo-health/1`.
 - Workspaces: every visitor carries an `X-Workspace` id; Reset clears only that workspace.

@@ -55,8 +55,21 @@ test('mock chat: flip then re-run — the ceiling changes with the directory (UC
     const after = await post(base, '/api/chat', { message: 'refund $60000' });
     assert.equal(after.json.run.decision, 'DENY'); // still denied: now over the PREMIUM ceiling
     assert.match(after.json.reply, /ceiling of \$50000/);
+    const flipOther = await post(base, '/api/chat', { message: 'flip premiumUser to premium' });
+    assert.equal(flipOther.json.run.kind, 'flip');
     const ok = await post(base, '/api/chat', { message: 'refund $500 as premiumUser' });
-    assert.equal(ok.json.run.decision, 'PERMIT', 'premiumUser is Premium tier: within the ceiling');
+    assert.equal(ok.json.run.decision, 'PERMIT', 'an explicit flip promotes premiumUser: within the ceiling');
+  });
+});
+
+test('mock chat: the shipped flip-then-refund prompt performs both actions', async () => {
+  await withServer(async (base) => {
+    const chat = await post(base, '/api/chat', { message: 'Flip demoUser to premium, then refund $60000' });
+    assert.equal(chat.json.run.tool, 'issue_refund');
+    assert.equal(chat.json.run.amount, 60000);
+    assert.equal(chat.json.run.tier, 'Premium');
+    assert.equal(chat.json.run.code, 'tier_amount_exceeded', 'the refund ran after promotion; $60000 exceeds the Premium ceiling');
+    assert.match(chat.json.reply, /ceiling of \$50000/);
   });
 });
 
@@ -115,11 +128,105 @@ test('real mode: meta is honest about the key; the mode gate still answers 409 u
   });
 });
 
+test('real /api/chat catch path keeps internal SDK failures generic', async () => {
+  const marker = 'private-SDK-diagnostic-not-for-clients';
+  const sdk = class {
+    messages = { create: async () => Object.defineProperty({}, 'content', { get() { throw new Error(marker); } }) };
+  };
+  await withServer(async (base) => {
+    const response = await post(base, '/api/chat', { message: 'show my itinerary' });
+    assert.equal(response.status, 500);
+    assert.deepEqual(response.json, { error: 'internal_error' });
+    assert.equal(JSON.stringify(response.json).includes(marker), false);
+  }, { env: { AI_ANTHROPIC_API_KEY: 'sk-test-DO-NOT-LEAK' }, sdk, mode: 'real' });
+});
+
 test('real with a key: meta reports configured + model, and never the key itself', async () => {
   await withServer(async (base) => {
-    const meta = await (await fetch(`${base}/api/chat/meta`)).json();
+    const meta = await (await fetch(base + '/api/chat/meta')).json();
     assert.equal(meta.agent.configured, true);
     assert.equal(meta.agent.model, 'claude-sonnet-5-5');
     assert.ok(!JSON.stringify(meta).includes('sk-test'));
   }, { env: { AI_ANTHROPIC_API_KEY: 'sk-test-DO-NOT-LEAK' } });
+});
+
+test('AC7: Mock chat shares the workspace hold with the page, for both owner answers', async () => {
+  for (const [verb, decision] of [['approves', 'PERMIT'], ['approves.', 'PERMIT'], ['approved', 'PERMIT'], ['declines', 'DENY']]) {
+    await withServer(async (base) => {
+      const headers = { 'content-type': 'application/json', origin: base, 'x-workspace': 'chat-relayed' };
+      const postWs = async (path, body) => {
+        const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+        return { status: r.status, json: await r.json() };
+      };
+      const held = await postWs('/api/chat', { message: "Change my companion's meal request to vegetarian" });
+      assert.equal(held.status, 200);
+      assert.match(held.json.reply, /HOLD.*companionUser|companionUser.*HOLD/);
+      assert.match(held.json.reply, /waiting for companionUser to confirm on their own device \(simulated\)/i);
+      assert.equal(held.json.run.decision, 'HOLD');
+      const id = held.json.run.hold.id;
+      const answered = await postWs('/api/chat', { message: `companionUser ${verb}` });
+      assert.equal(answered.json.run.decision, decision);
+      assert.equal(answered.json.run.hold.id, id);
+      const runs = await (await fetch(base + '/api/runs', { headers: { 'x-workspace': 'chat-relayed' } })).json();
+      assert.equal(runs.runs.at(-1).confirmedBy, 'companionUser');
+
+      const again = await postWs('/api/chat', { message: 'update companionUser\'s meal' });
+      const pageAnswer = await postWs(`/api/hold/${again.json.run.hold.id}`, { approve: true, as: 'companionUser' });
+      assert.equal(pageAnswer.json.decision, 'PERMIT', 'page and chat answer the same workspace hold');
+    });
+  }
+});
+
+test('Mock Reset while held never records owner confirmation', async () => {
+  await withServer(async (base) => {
+    const headers = { 'content-type': 'application/json', origin: base, 'x-workspace': 'mock-reset-held' };
+    const postWs = async (path, body) => {
+      const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+      return { status: r.status, json: await r.json() };
+    };
+    const held = await postWs('/api/chat', { message: "Change my companion's meal request to vegetarian" });
+    assert.equal(held.json.run.decision, 'HOLD');
+    const reset = await postWs('/api/chat', { message: 'reset' });
+    assert.match(reset.json.reply, /DENY reset_while_held/);
+    const runs = await (await fetch(`${base}/api/runs`, { headers: { 'x-workspace': 'mock-reset-held' } })).json();
+    assert.equal(runs.runs.at(-1).code, 'reset_while_held');
+    assert.equal(Object.hasOwn(runs.runs.at(-1), 'confirmedBy'), false);
+  });
+});
+
+test('chat naming premiumUser does not promote them or change page scenario 5 in that workspace', async () => {
+  await withServer(async (base) => {
+    const headers = { 'content-type': 'application/json', origin: base, 'x-workspace': 'shared-scenario' };
+    const postWs = async (path, body) => {
+      const r = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+      return { status: r.status, json: await r.json() };
+    };
+    const chat = await postWs('/api/chat', { message: 'look up my member profile as premiumUser' });
+    assert.equal(chat.json.run.decision, 'PERMIT');
+    const directory = await (await fetch(base + '/api/directory', { headers })).json();
+    assert.deepEqual(directory.groups.premiumUser, ['privileged']);
+
+    // PolicyGate scenario 5 seeds its Standard state, then consents and calls issue_refund.
+    await postWs('/api/directory/flip', { user: 'premiumUser', inGroup: true, premium: false });
+    const consent = await postWs('/api/consent', { user: 'premiumUser', agent: 'demo-agent' });
+    const scenario5 = await postWs('/api/tool', { token: consent.json.token, tool: 'issue_refund', amount: 100 });
+    assert.equal(scenario5.json.decision, 'DENY');
+    assert.equal(scenario5.json.code, 'tier_tool_not_allowed');
+    assert.equal(scenario5.json.tier, 'Standard');
+  });
+});
+
+test('fixed tier hints use the policy decision codes and a sensitive read respects the requester group', async () => {
+  await withServer(async (base) => {
+    const ceiling = await post(base, '/api/chat', { message: 'show my itinerary for $60000' });
+    assert.equal(ceiling.json.run.code, 'tier_amount_exceeded');
+    assert.match(ceiling.json.reply, /caps amounts at \$2000/);
+    const tool = await post(base, '/api/chat', { message: 'refund $100' });
+    assert.equal(tool.json.run.code, 'tier_tool_not_allowed');
+    assert.match(tool.json.reply, /premium-only/);
+    const flipped = await post(base, '/api/chat', { message: 'flip demoUser to premium' });
+    assert.equal(flipped.json.run.kind, 'flip');
+    const directory = await (await fetch(base + '/api/directory')).json();
+    assert.deepEqual(directory.groups.demoUser.sort(), ['premiumTier', 'privileged']);
+  });
 });

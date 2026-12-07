@@ -18,6 +18,7 @@ export const FACTS = [
   { id: 'tier-expands', status: 'measured', text: 'Positive least-privilege: group entitlement EXPANDS capability. The premium tier gets high-value tools and a higher ceiling (Standard $2000 vs Premium $50000); a Standard user\'s agent is not even offered the restricted tools.', source: 'AI-DEMO2 UC21 entitlement tiers' },
   { id: 'tier-instant', status: 'measured', text: 'Promoting a user to a higher tier in the directory immediately changes what their agent can do — no code change, no redeploy. Tier fires AFTER the group gate, so a user must pass entitlement before tier capability is evaluated.', source: 'AI-DEMO2 simulatedAuthorizeService tier guard (NNP-8)' },
   { id: 'tier-restricted', status: 'measured', text: 'Standard tier denies the premium-only tools and amounts over the $2000 ceiling with a distinct reason (tier_tool_not_allowed / tier_amount_exceeded) — not the generic global-ceiling deny.', source: 'AI-DEMO2 simulatedAuthorizeService (decision.js Rule 3d parity)' },
+  { id: 'relayed-change', status: 'inferred', text: 'A change for someone else is not the requester\'s to confirm: the record owner approves or declines on their own device.', source: "this lab's rule; not enforced live in AI-DEMO2" },
 ];
 
 export const RULE = {
@@ -31,6 +32,7 @@ export const TOOLS = [
   { name: '{{castReadTool}}', tier: 'read', lesson: 'The consent-only read: permitted for any entitled user.' },
   { name: '{{castSensitiveTool}}', tier: 'read-sensitive', lesson: 'The group-gated sensitive read: DENY when the user is not in the required group.' },
   { name: '{{castWriteTool}}', tier: 'premium-write', lesson: 'The premium-only {{castWriteTool}}: Standard tier is denied the tool itself; Premium has a $50000 ceiling.' },
+  { name: '{{castOwnerTool}}', tier: 'owner-confirmed', lesson: 'A change for another passenger waits for that owner to confirm on their own device.' },
 ];
 
 export const SCENARIOS = [
@@ -84,6 +86,13 @@ export const SCENARIOS = [
     expected: 'DENY',
     lesson: 'The tier ceiling applies to Premium too: $60000 exceeds $50000 and is denied with tier_amount_exceeded — capability expanded, still bounded.',
   },
+  {
+    id: 'relayed-change',
+    title: 'RELAYED: a change made for another passenger is held until they confirm',
+    user: 'demoUser', groups: { demoUser: ['privileged'], companionUser: ['privileged'] }, tool: '{{castOwnerTool}}', forUser: 'companionUser', amount: null,
+    expected: 'HOLD', then: 'PERMIT',
+    lesson: 'The requester is not the record owner: the change waits for companionUser to confirm on their own device; neither the requester nor the agent can approve it.',
+  },
 ];
 
 export const TALK_TRACK = [
@@ -92,6 +101,7 @@ export const TALK_TRACK = [
   { id: 'gateway', title: 'The gateway validates', say: 'sub/aud/exp, then the act chain: non-empty act.sub, the actor on the allow-list, never an upstream MCP audience. The app fixed this check being dead code — the allow-list now bites.' },
   { id: 'group', title: 'The group gate', say: 'A user outside the required group is denied regardless of scopes. Membership is read on every decision: flip it and the next call moves. The policy decides, not the token.' },
   { id: 'tier', title: 'Tiers expand capability', say: 'Positive least privilege: the premium group expands the tool set and raises the ceiling ($2000 → $50000). Promotion is instant — no code change, no redeploy.' },
+  { id: 'relayed-change', title: 'A change for someone else', say: 'The token names the requester, not the record owner. A relayed change waits for the owner to confirm on their own device; neither the requester nor the agent can approve it for them.' },
   { id: 'unverified', title: 'What we do not claim', say: 'The mock token, groups and ceilings are demo values; the decision contract follows what we enforced live. No real directory write happens here — the flip is a mock store.' },
   { id: 'close', title: 'Close', say: 'Reset clears your workspace: directory flips, runs and tokens. Nothing was sent anywhere.' },
 ];

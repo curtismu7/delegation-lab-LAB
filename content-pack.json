@@ -47,6 +47,15 @@
       "use": "The JSON-RPC tool-call shape the transfer gate scopes.",
       "status": "not-read",
       "checked": "2026-11-06"
+    },
+    {
+      "id": "shared-agent-memory",
+      "title": "Tracing loss in shared agent memory",
+      "url": "https://www.anothercodingblog.com/p/tracing-loss-in-shared-agent-memory",
+      "kind": "article",
+      "use": "Why relayed changes need the owner's confirmation",
+      "status": "read",
+      "checked": "2026-12-07"
     }
   ],
   "cards": [
@@ -149,6 +158,21 @@
       "story": "S07"
     },
     {
+      "id": "try-relayed-change",
+      "label": "Scenario 8: RELAYED: a change made for another passenger is held until they confirm",
+      "description": "The requester is not the record owner: the change waits for companionUser to confirm on their own device; neither the requester nor the agent can approve it.",
+      "group": "try-it",
+      "action": {
+        "type": "route",
+        "href": "/#scenario-relayed-change"
+      },
+      "terms": [
+        "delegation",
+        "entitlement"
+      ],
+      "story": "S08"
+    },
+    {
       "id": "concept-editor",
       "label": "Flip the directory live",
       "description": "Flip a directory entry; the SAME call moves on the next run — the policy reads the directory on every decision, not the token.",
@@ -204,6 +228,11 @@
       "id": "S07",
       "title": "UC21: a $60000 issue_refund exceeds even the Premium ceiling",
       "say": "The tier ceiling applies to Premium too: $60000 exceeds $50000 and is denied with tier_amount_exceeded — capability expanded, still bounded."
+    },
+    {
+      "id": "S08",
+      "title": "RELAYED: a change made for another passenger is held until they confirm",
+      "say": "The requester is not the record owner: the change waits for companionUser to confirm on their own device; neither the requester nor the agent can approve it."
     }
   ]
 }
