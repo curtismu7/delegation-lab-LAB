@@ -3,9 +3,11 @@
 Tier: Demo
 Repo: https://github.com/curtismu7/delegation-lab-LAB
 
-An AI agent at **AirGuard Airlines** (a fictional airline) acts for a passenger who consented once. Consent mints a delegated token (RFC 8693 shape: `sub` is the passenger, `act={agent}` names the actor); the gateway validates the chain (actor allow-list, never an upstream audience); a mock policy then decides by directory group entitlement and tier. This is the standalone mock of the AI-DEMO2 delegation and entitlement contract (UC1 delegated token, UC9 / UC9A group entitlement and the live board, UC21 entitlement tiers): same decision contract, no real policy engine or tenant.
+An AI agent at **PingAir Airlines** (a fictional airline) acts for a passenger who consented once. Consent mints a delegated token (RFC 8693 shape: `sub` is the passenger, `act={agent}` names the actor); the gateway validates the chain (actor allow-list, never an upstream audience); a mock policy then decides by directory group entitlement and tier. This is the standalone mock of the AI-DEMO2 delegation and entitlement contract (UC1 delegated token, UC9 / UC9A group entitlement and the live board, UC21 entitlement tiers): same decision contract, no real policy engine or tenant.
 
 The default story is the airlines pack: the agent reads an itinerary (`get_itinerary`), reads a member profile (`get_member_profile`, group-gated) and issues refunds (`issue_refund`, premium-only, bounded by the tier ceiling). The retail, health and finance packs are still selectable from the vertical picker (or `?vertical=` on `/api/scenarios`); an unknown id falls back to airlines.
+
+The shared brand package is copied unchanged from AI-DEMO-Standalone `shared/brand/` at commit `1f764b44`. A local `customer.config.json` may still override `cast.brand`, as before. To display the new PingAir Airlines default, remove an older airline value from that override (or remove the override); leaving it in place deliberately keeps the colleague's own brand.
 
 Three ideas:
 

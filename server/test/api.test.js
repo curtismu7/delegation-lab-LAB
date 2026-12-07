@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { rawHttp, withServer } from './helpers.js';
 import { RETIRED } from './retired.js';
+import { AIRLINE, findRetiredNames, RETIRED_AIRLINE_NAMES } from '../src/brand/airlineBrand.js';
 
 test('GET /api/shelf returns the configured SHELF_URL with no web build (trailing slash trimmed), and a POST to it is not 200', async () => {
   await withServer(async (url) => {
@@ -95,8 +96,8 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
   await withServer(async (url) => {
     let j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.equal(j.scenarios.length, 7);
-    assert.match(j.rule.appliesTo, /airguard/, 'a fresh run is the airline');
-    assert.match(j.intro, /AirGuard Airlines/);
+    assert.ok(j.rule.appliesTo.includes(AIRLINE.host), 'a fresh run is the airline');
+    assert.ok(j.intro.includes(AIRLINE.name));
     assert.deepEqual(j.verticals, ['airlines', 'retail', 'health', 'finance']);
     assert.deepEqual(j.tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund']);
     assert.ok(!/\{\{/.test(JSON.stringify(j)), 'no unfilled token');
@@ -109,7 +110,7 @@ test('GET /api/scenarios returns the filled story; customer.config.json is read 
     assert.match(j.rule.appliesTo, /northwind/, 'a saved retail choice keeps working');
     assert.equal(j.tools[0].name, 'get_account_balance', 'the older packs keep their own tool names');
     j = await (await fetch(`${url}/api/scenarios?vertical=__proto__`)).json();
-    assert.match(j.rule.appliesTo, /airguard/, 'unknown vertical falls back to the airline default');
+    assert.ok(j.rule.appliesTo.includes(AIRLINE.host), 'unknown vertical falls back to the airline default');
     fs.writeFileSync(file, JSON.stringify({ cast: { host: 'customhost' } }));
     j = await (await fetch(`${url}/api/scenarios`)).json();
     assert.match(j.rule.appliesTo, /customhost/);
@@ -258,15 +259,25 @@ test('rule 19: POST /api/mode switches (mock) and answers 409 when Real is not c
   });
 });
 
-test('a fresh airline run says AirGuard Airlines everywhere and names no other brand, even on a tool call with no tool named', async () => {
+test('a fresh real-source Mock run says the shared AIRLINE everywhere and no retired name, even with no tool named', async () => {
   await withServer(async (url) => {
     const post = (p, body) => fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': 'air1' }, body: JSON.stringify(body) });
+    const info = await (await fetch(`${url}/api/info`)).json();
+    assert.equal(info.source, 'mock');
     const c = await (await post('/api/consent', {})).json();
     const r = await (await post('/api/tool', { token: c.token })).json();
+    const chatResponse = await post('/api/chat', { message: `Pull up my ${AIRLINE.loyaltyProgram} profile` });
+    const chat = await chatResponse.json();
     assert.equal(r.tool, 'get_itinerary', 'the default tool is the airline read');
-    const text = JSON.stringify([await (await fetch(`${url}/api/scenarios`)).json(), await (await fetch(`${url}/api/diagram`)).json(), r]);
-    assert.match(text, /AirGuard Airlines/);
-    assert.match(text, /gateway\.airguard\.example/);
-    for (const old of RETIRED) assert.ok(!text.toLowerCase().includes(old.toLowerCase()), `retired name in the airline run: ${old}`);
+    assert.equal(chat.run.tool, 'get_member_profile');
+    const text = JSON.stringify([await (await fetch(`${url}/api/scenarios`)).json(), await (await fetch(`${url}/api/diagram`)).json(), r, chat]);
+    assert.ok(text.includes(AIRLINE.name));
+    assert.ok(text.includes(`gateway.${AIRLINE.emailDomain}`));
+    assert.deepEqual(findRetiredNames(text), []);
+    for (const old of ['AirGuard', 'AirGuard Airlines', 'AeroGuard', 'SkyMiles', 'Larkspur Air', 'Meridian Journeys', 'Skyline Air', 'airguard.example', 'Air-guard-22', 'aero-guard-17']) {
+      assert.ok(!text.toLowerCase().includes(old.toLowerCase()), `retired name in the real-source Mock run: ${old}`);
+    }
+    for (const old of RETIRED) assert.ok(!text.toLowerCase().includes(old.toLowerCase()), `other pack or bank-story name in the airline run: ${old}`);
+    assert.deepEqual(findRetiredNames(`${AIRLINE.name}; ${RETIRED_AIRLINE_NAMES[0]}`), [RETIRED_AIRLINE_NAMES[0]], 'the scan is not vacuous');
   });
 });

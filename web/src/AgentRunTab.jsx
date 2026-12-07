@@ -17,6 +17,7 @@ import { governanceOf } from "./agent-run/governance.js";
 import { Json } from "./components/JsonPane.jsx";
 import { chat } from "./api.js";
 import FloatingDialog from "./floating-dialog/FloatingDialog";
+import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
 
 // The reply is DERIVED from the run. Never write an answer the engine did not produce.
 const replyOf = (run) => {
@@ -34,9 +35,8 @@ const STARTERS = [
   { id: "actor", text: "Send it as a rogue agent", stops: true },
 ];
 
-const PERSONA = { name: "passenger-chat-agent", user: "the passenger", company: "AirGuard Airlines" };
-
-export default function AgentRunTab({ vertical = "airlines", resetSignal = 0, onRun }) {
+export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal = 0, onRun, cast }) {
+  const persona = { name: cast?.castAgentId || "passenger-chat-agent", user: "the passenger", company: cast?.castBrand || AIRLINE.name };
   const [run, setRun] = useState({ hops: [], hopsDemo: [], key: 0 });
   const [turns, setTurns] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -71,10 +71,10 @@ export default function AgentRunTab({ vertical = "airlines", resetSignal = 0, on
   const reply = live.done && run.hopsDemo.length ? { who: run.stage === "gateway" ? "Gateway" : "Policy", outcome: run.decision === "PERMIT" ? "PERMIT" : "DENY", text: `${run.decision === "PERMIT" ? "Done" : "I could not complete that"} — ${run.reason}` } : null;
 
   const agentColumn = <AgentColumn
-    agent={{ initials: "AI", name: PERSONA.name, actingFor: `${PERSONA.user} · ${PERSONA.company}` }}
+    agent={{ initials: "AI", name: persona.name, actingFor: `${persona.user} · ${persona.company}` }}
     now={nowOf(live)}
     status={live.playing || last?.working ? "running" : live.held ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
-    starter={{ title: `${PERSONA.name} at ${PERSONA.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
+    starter={{ title: `${persona.name} at ${persona.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
     turns={turns}
     scrollKey={last?.id}
     chips={{ label: "What to type", items: STARTERS.map((p) => ({ id: p.id, text: p.text, stops: p.stops, onPick: () => say(p.text) })) }}
@@ -83,7 +83,7 @@ export default function AgentRunTab({ vertical = "airlines", resetSignal = 0, on
       placeholder: "Type what the passenger would say",
       suggestions: { label: "Other ways to ask", items: [
         { id: "s1", text: "What trips do I have booked?" },
-        { id: "s2", text: "Pull up my SkyMiles profile" },
+        { id: "s2", text: `Pull up my ${AIRLINE.loyaltyProgram} profile` },
         { id: "s3", text: "Refund my cancelled flight, $60000" },
         { id: "s4", text: "Promote demoUser to the premium tier and try the refund again" },
       ] },
@@ -95,7 +95,7 @@ export default function AgentRunTab({ vertical = "airlines", resetSignal = 0, on
   const agentSlot = floating
     ? <FloatingDialog
         isOpen onClose={() => setFloating(false)}
-        title={`Agent chat — ${PERSONA.name}`} ariaLabel="Agent chat"
+        title={`Agent chat — ${persona.name}`} ariaLabel="Agent chat"
         placement="right" defaultWidth={430} defaultHeight={640} minWidth={320} minHeight={360}
         noBackdrop footer={null} storageKey="dl.agent-chat.float" className="agentfloat-panel">
         {agentColumn}
