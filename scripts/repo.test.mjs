@@ -14,6 +14,15 @@ test('the files the standalone rules ask for are present', () => {
   }
 });
 
+test('the web Docker build stage includes the server brand module before Vite runs', () => {
+  const docker = read('Dockerfile');
+  const copy = docker.indexOf('COPY server/src/brand server/src/brand');
+  const build = docker.indexOf('RUN npm run build -w web');
+  assert.ok(copy >= 0 && copy < build, 'Vite can resolve web imports of ../../server/src/brand in a clean Docker build');
+  const ignores = read('.dockerignore').split('\n').map((line) => line.trim()).filter(Boolean);
+  assert.ok(!ignores.some((line) => line === 'server' || line === 'server/' || line === '**/server' || line === '**/server/'), 'the build-stage brand COPY is not excluded');
+});
+
 test('the shelf entry is valid and portable: relative composeFile, loopback url, health path', () => {
   const e = JSON.parse(read('docs/shelf-entry.json')).demos[0];
   assert.equal(e.id, 'delegation-lab');

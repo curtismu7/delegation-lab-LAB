@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CAST, DEFAULT_VERTICAL, VERTICALS, fill, unfilled, verticalFrom, loadCast } from '../src/cast.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { RETIRED } from './retired.js';
 import { rawStory, buildStory, renderTalkTrackMarkdown } from '../src/story.js';
 import { rawDiagram, buildDiagram } from '../src/diagramData.js';
@@ -188,6 +191,12 @@ test('the default vertical is airlines: a fresh cast is the shared AIRLINE, and 
   for (const id of [undefined, '', 'nope', '__proto__', 'constructor']) assert.equal(verticalFrom(id), AIRLINE.vertical, String(id));
   assert.equal(loadCast(null).castBrand, AIRLINE.name);
   assert.equal(loadCast(null, 'finance').castBrand, 'Fabrikam Bank');
+});
+
+test("a saved customer's own airline brand still wins over the shared default", () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'dlb-brand-')), 'customer.config.json');
+  writeFileSync(file, JSON.stringify({ cast: { brand: 'Customer Carrier' } }));
+  assert.equal(loadCast(file).castBrand, 'Customer Carrier');
 });
 
 test('each older pack still renders its own brand and tool names (a saved retail / health / finance choice keeps working)', () => {
