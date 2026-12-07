@@ -1,6 +1,6 @@
 # Relayed-change review follow-up spec
 
-**Status:** six third-review findings and both fourth-review findings implemented and locally verified; PR #43 remains draft and unmerged **Owner:** repository owner
+**Status:** six third-review findings, both fourth-review findings and all three fifth-review findings implemented and locally verified; PR #43 remains draft and unmerged **Owner:** repository owner
 
 ## Goal
 Resolve the eight findings in Claude's second PR #43 review while preserving the owner-confirmed delegation contract. The PR remains draft and unmerged until a clean Claude PR re-review and the owner's live Real check; merging belongs to Claude only.
@@ -27,6 +27,13 @@ Resolve the eight findings in Claude's second PR #43 review while preserving the
 2. While the server hold is pending, the Now line waits and names its owner; it does not announce that the run ended at a hold.
 3. A and C regressions, the Now-line regression, approval/DENY, unrelated runs and Reset remain green. Repairs stay lab-local, with no shared-kit edit or re-vendor.
 
+## Fifth-review acceptance criteria
+1. An owner answer updates its captured turn or appends the engine's reply when no turn has that id; A and C tests assert the answer text and cleared card.
+2. A pending hold forces the waiting Now line only while the selected run is HOLD; an unrelated PERMIT retains its finished Now wording.
+3. Mounting with a non-zero `resetSignal` restores an existing server hold without weakening the invalidation performed by subsequent Reset actions.
+4. A 502 response without `hold` after an initially empty mount re-reads `/api/hold` and shows a newly pending server card.
+5. New regressions fail before the repair, full verification follows, and no shared-kit file changes.
+
 ## Unhappy paths
 - A chat failure, late response or missing original turn cannot discard or duplicate pending owner interaction; Reset/unmount invalidates outstanding hold reads.
 - Failed approval revalidation remains denial-only, clears the held operation and never emits `tool-dispatched`.
@@ -40,7 +47,15 @@ Live model/tenant calls, shared-kit re-vendoring, vendored-kit upgrades, pins, c
 Existing `AgentError` and lab `{status, code}` HTTP shapes; generic handling of unexpected errors; per-workspace holds; the retained shared-kit reveal BLOCKED disclosure; four honest Real stub tests (three scenarios plus the actual second-call `hold_pending` lab-tool error).
 
 ## Verification plan
-Run failing-first narrow regressions, full server and web suites, production build, doctor, Postman and UI checks, then browser-check the Mock interaction with screenshots. Re-read the remote head and push once without force; leave the PR draft and unmerged, the latest review as **Fourth review at fd3aef0: two things left**, and the owner's live Real step outstanding. Do not request or wait for another review in this task.
+Run failing-first narrow regressions, full server and web suites, production build, doctor, Postman and UI checks, then browser-check the Mock interaction with screenshots. Re-read the remote head and push once without force; leave the PR draft and unmerged, the latest review as **Fifth review at f5d0acf: close, three small defects**, and the owner's live Real step outstanding. Do not request or wait for another review in this task.
+
+## Fifth-review verification evidence
+
+- Failing-first focused regressions reproduced missing owner reply text in A and C, waiting wording on an unrelated PERMIT and discarded mount synchronization with non-zero `resetSignal`. Focused final UI file: **12/12**; fresh full gate: **107 server**, **598 web passed + 1 intentional todo**, **21 script tests**.
+- Production build **694 modules**, doctor **14/14**, generators and Postman generation with no artifact drift, fresh-server Postman **11 requests / 11 assertions / 0 failures**, canonical stylesheet/pin and no-attribution checks pass.
+- Chromium **7/7 checks**, no page errors: A and C owner replies appear in chat; an unrelated PERMIT remains Done beside ALLOWED; Reset followed by remount with non-zero `resetSignal` stays empty; a still-pending hold is restored on return to the tab; a 502 without `hold` resynchronizes an initially empty workspace. Waiting, owner-reply, unrelated-run and restored-card screenshots inspected; no horizontal overflow.
+- Current shared UI checker against this exact worktree: **5 clean / 0 drift**. The checker invocation reports no enforced pages because the direct worktree app id is advisory; the prior **3 enforced PASS** result remains recorded below, and advisory `T5, S1` is not claimed fixed. No shared-kit file changed.
+- Air was unreachable, so verification ran locally one command at a time. No live model or tenant was called. `Real: wired and stub-tested (4 Real tests) | BLOCKED: owner's live Real check`.
 
 ## Fourth-review verification evidence
 

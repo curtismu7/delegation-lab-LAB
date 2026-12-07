@@ -51,6 +51,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
   const [record, setRecord] = useState(null);
   const mounted = useRef(true);
   const holdSync = useRef(0);
+  const initialResetSignal = useRef(resetSignal);
   const live = useRevealedHops({ hops: run.hopsDemo, runKey: run.key, animate: !(run.decision === "HOLD" || run.confirmedBy), holds: run.decision === "HOLD" || run.confirmedBy ? "terminal" : "pause" });
   // BLOCKED: shared kit, useRevealedHops pauses on an answered held hop. This lab uses its
   // supported terminal presentation for the recorded hold history; pending state is separate.
@@ -63,7 +64,8 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
 
   useEffect(() => {
     let current = true;
-    if (!resetSignal) return undefined;
+    // The initial prop is not a new Reset action. Mount synchronization must still restore its hold.
+    if (!resetSignal || resetSignal === initialResetSignal.current) return undefined;
     setRun({ hops: [], hopsDemo: [], key: 0 });
     setTurns([]);
     holdSync.current += 1;
@@ -90,7 +92,8 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
     if (r0.decision === "HOLD") setHoldTurn({ id, hold: r0.hold, requestedBy: r0.requestedBy });
     else if (r0.confirmedBy) setHoldTurn(null);
     const governance = r0.confirmedBy && r0.decision === "PERMIT" ? { ...governanceOf(r0.hopsDemo ?? []), outcome: "PERMIT" } : governanceOf(r0.hopsDemo ?? []);
-    setTurns((t) => t.map((x) => (x.id === id ? { id, you: x.you, ...replyOf(r0), governance: governance ? { ...governance, text: governance.text.replace(/: (HOLD|PERMIT|DENY|ERROR)( |$)/, `: ${governance.outcome}$2`) } : null } : x)));
+    const turn = (x) => ({ id, you: x?.you, ...replyOf(r0), governance: governance ? { ...governance, text: governance.text.replace(/: (HOLD|PERMIT|DENY|ERROR)( |$)/, `: ${governance.outcome}$2`) } : null });
+    setTurns((t) => t.some((x) => x.id === id) ? t.map((x) => (x.id === id ? turn(x) : x)) : [...t, turn()]);
     if (r0.decision === "HOLD" || r0.requestedBy) {
       setRecord({ decision: r0.decision, code: r0.code, reason: r0.reason, requestedBy: r0.requestedBy, confirmedBy: r0.confirmedBy });
     }
@@ -172,7 +175,7 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
 
   const agentColumn = <AgentColumn
     agent={{ initials: "AI", name: persona.name, actingFor: `${persona.user} · ${persona.company}` }}
-    now={nowOf(holdVisible ? { ...evidence, held: true } : evidence)}
+    now={nowOf(holdVisible && run.decision === "HOLD" ? { ...evidence, held: true } : evidence)}
     status={evidence.playing || last?.working ? "running" : holdVisible ? "held" : reply ? (reply.outcome === "DENY" ? "refused" : "done") : "ready"}
     starter={{ title: `${persona.name} at ${persona.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
     turns={turnsWithCard}
