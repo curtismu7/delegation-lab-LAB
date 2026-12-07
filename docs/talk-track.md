@@ -4,7 +4,7 @@
 
 ## Say first
 
-Everything here is simulated for AirGuard Airlines: the token chain, the directory and the tiers are mock, mirroring what we ran live in AI-DEMO2.
+Everything here is simulated for PingAir Airlines: the token chain, the directory and the tiers are mock, mirroring what we ran live in AI-DEMO2.
 
 ## Consent to act
 

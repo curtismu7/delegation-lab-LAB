@@ -1,9 +1,11 @@
 // What the Help dialog says. Plain, and as hedged as the rest of the lab (rule 2): what was measured, what is simulated, what is UNVERIFIED.
-export const HELP_SECTIONS = [
+import { AIRLINE } from "../../server/src/brand/airlineBrand.js";
+
+export const helpSections = (brand = AIRLINE.name) => [
   {
     heading: "What this lab is",
     body: [
-      "An AI agent at AirGuard Airlines (a fictional airline) acts for a consenting passenger. Consent mints a delegated token (sub is the passenger, act={agent} names the actor); the gateway validates the chain; a mock policy decides by directory group entitlement and tier.",
+      `An AI agent at ${brand} (a fictional airline) acts for a consenting passenger. Consent mints a delegated token (sub is the passenger, act={agent} names the actor); the gateway validates the chain; a mock policy decides by directory group entitlement and tier.`,
       "It is the standalone mock of the AI-DEMO2 delegation and entitlement contract (UC1 / UC9 / UC9A / UC21): same decision contract, no real policy engine or tenant."
     ]
   },
@@ -18,7 +20,7 @@ export const HELP_SECTIONS = [
   {
     heading: "How to use the page",
     body: [
-      "Tabs: Delegation & entitlement, Diagram, Talk track. The default story is AirGuard Airlines; the vertical picker switches to the retail, health and finance packs.",
+      `Tabs: Delegation & entitlement, Diagram, Talk track. The default story is ${brand}; the vertical picker switches to the retail, health and finance packs.`,
       "On Delegation & entitlement: pick a scenario from the numbered Scenarios buttons (1 Scenarios, 2 Decision, 3 'Consent & call as the agent' to call the tool yourself, 4 Live directory (UC9A) with 'Flip privileged' and 'Flip premium' buttons, 5 Scenario (decoded)). The scenario titles are the claims: 'UC1: consent mints act={agent}, the get_itinerary read permits', 'ROGUE ACTOR: an unknown agent is refused at the gateway', 'UC9: not in the required group — denied regardless of scopes', 'UC9A: flip the directory entry, the very next call moves', 'UC21: Standard tier cannot invoke the premium issue_refund', 'UC21: promote to Premium — the same call now permits', 'UC21: a $60000 issue_refund exceeds even the Premium ceiling'.",
       "Diagram: ReactFlow with Simulate and 'Reset positions and walkthrough'. Top menu: mode toggle, vertical picker, Reset, Presenter (P)."
     ]

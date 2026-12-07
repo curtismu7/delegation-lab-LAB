@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CAST, DEFAULT_VERTICAL, VERTICALS, fill, unfilled, verticalFrom, loadCast } from '../src/cast.js';
 import { RETIRED } from './retired.js';
-import { rawStory, buildStory } from '../src/story.js';
+import { rawStory, buildStory, renderTalkTrackMarkdown } from '../src/story.js';
 import { rawDiagram, buildDiagram } from '../src/diagramData.js';
 import {
   TIERS, actChainDepth, createDirectory, evaluatePolicy, mintDelegatedToken, validateToken,
   REQUIRED_GROUP, PREMIUM_GROUP, DelegationInputError,
 } from '../src/delegation.js';
 import { scanHosts } from '../src/safety.js';
+import { AIRLINE, findRetiredNames, RETIRED_AIRLINE_NAMES } from '../src/brand/airlineBrand.js';
 
 const all = () => JSON.stringify([rawStory(), rawDiagram()]);
 
@@ -180,12 +181,12 @@ test('hostile input is bounded and inert everywhere', () => {
   assert.equal(evaluatePolicy({ groups: [REQUIRED_GROUP], tool: 'x', amount: '1500' }).decision, 'PERMIT', 'numeric strings accepted');
 });
 
-test('the default vertical is airlines: a fresh cast is AirGuard Airlines, and an unknown or hostile id falls back to it', () => {
-  assert.equal(DEFAULT_VERTICAL, 'airlines');
-  assert.equal(DEFAULT_CAST.castBrand, 'AirGuard Airlines');
-  assert.equal(DEFAULT_CAST.castHost, 'airguard');
-  for (const id of [undefined, '', 'nope', '__proto__', 'constructor']) assert.equal(verticalFrom(id), 'airlines', String(id));
-  assert.equal(loadCast(null).castBrand, 'AirGuard Airlines');
+test('the default vertical is airlines: a fresh cast is the shared AIRLINE, and an unknown or hostile id falls back to it', () => {
+  assert.equal(DEFAULT_VERTICAL, AIRLINE.vertical);
+  assert.equal(DEFAULT_CAST.castBrand, AIRLINE.name);
+  assert.equal(DEFAULT_CAST.castHost, AIRLINE.host);
+  for (const id of [undefined, '', 'nope', '__proto__', 'constructor']) assert.equal(verticalFrom(id), AIRLINE.vertical, String(id));
+  assert.equal(loadCast(null).castBrand, AIRLINE.name);
   assert.equal(loadCast(null, 'finance').castBrand, 'Fabrikam Bank');
 });
 
@@ -198,10 +199,12 @@ test('each older pack still renders its own brand and tool names (a saved retail
 });
 
 test('the airline run names no retired brand or bank-story word: story, diagram, talk track, tools', () => {
-  const text = JSON.stringify([buildStory(DEFAULT_CAST), buildDiagram(DEFAULT_CAST)]);
-  assert.ok(text.includes('AirGuard Airlines'));
+  const text = JSON.stringify([buildStory(DEFAULT_CAST), buildDiagram(DEFAULT_CAST), renderTalkTrackMarkdown(DEFAULT_CAST)]);
+  assert.ok(text.includes(AIRLINE.name));
+  assert.deepEqual(findRetiredNames(text), []);
   for (const old of RETIRED) assert.ok(!text.toLowerCase().includes(old.toLowerCase()), old);
   assert.deepEqual(buildStory(DEFAULT_CAST).tools.map((t) => t.name), ['get_itinerary', 'get_member_profile', 'issue_refund']);
+  assert.deepEqual(findRetiredNames(`${AIRLINE.name}; ${RETIRED_AIRLINE_NAMES[0]}`), [RETIRED_AIRLINE_NAMES[0]], 'the shared retired-name check is not vacuous');
 });
 
 test('the airline refund is premium-only and bounded like the other write tools', () => {

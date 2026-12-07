@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AIRLINE, findRetiredNames, RETIRED_AIRLINE_NAMES } from '../server/src/brand/airlineBrand.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -26,6 +27,25 @@ test('the shelf entry is valid and portable: relative composeFile, loopback url,
 test('customer.config.json is git-ignored, and its example only sets the four cast values', () => {
   assert.match(read('.gitignore'), /^customer\.config\.json$/m);
   assert.deepEqual(Object.keys(JSON.parse(read('customer.config.example.json')).cast).sort(), ['agentId', 'brand', 'clientId', 'host']);
+});
+
+test('generated files and any built web assets carry the shared airline and no retired name', () => {
+  assert.ok(read('docs/talk-track.md').includes(AIRLINE.name));
+  for (const file of ['docs/talk-track.md', 'content-pack.json']) assert.deepEqual(findRetiredNames(read(file)), [], file);
+  const dist = path.join(root, 'web', 'dist');
+  if (!fs.existsSync(path.join(dist, 'index.html'))) return;
+  const files = [path.join(dist, 'index.html')];
+  for (const name of fs.readdirSync(path.join(dist, 'assets'))) if (/\.(js|css)$/.test(name)) files.push(path.join(dist, 'assets', name));
+  let sawBrand = false;
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    sawBrand ||= text.includes(AIRLINE.name);
+    // The bundle carries the scanner's own serialized lookup table; that data is not rendered brand text.
+    const renderedText = text.replaceAll(JSON.stringify(RETIRED_AIRLINE_NAMES), '');
+    assert.deepEqual(findRetiredNames(renderedText), [], path.relative(root, file));
+  }
+  assert.ok(sawBrand, 'the rendered build names the shared airline');
+  assert.deepEqual(findRetiredNames(`${AIRLINE.name}; ${RETIRED_AIRLINE_NAMES[0]}`), [RETIRED_AIRLINE_NAMES[0]], 'the build scan is not vacuous');
 });
 
 test('no shipped text names a real customer, company or tenant', () => {

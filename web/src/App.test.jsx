@@ -7,9 +7,10 @@ import { setJsonView } from "./components/JsonPane";
 import { Hops } from "./components/PolicyGate";
 import fs from "node:fs";
 import path from "node:path";
+import { AIRLINE, findRetiredNames } from "../../server/src/brand/airlineBrand.js";
 
 const STORY = {
-  title: "t", intro: "intro text", banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["airlines", "retail", "health"],
+  title: "t", intro: `intro text for ${AIRLINE.name}`, banner: "SIMULATED: mock gate", tokenLabel: "MOCK policy decisions", hosted: false, verticals: ["airlines", "retail", "health"],
   rule: { name: "Delegation & entitlement policy (mock)", appliesTo: "Agent gateway", note: "n", defaults: { requiredGroup: "privileged", premiumGroup: "premiumTier", standardCeiling: 2000, premiumCeiling: 50000 } },
   tools: [
     { name: "get_itinerary", tier: "read", lesson: "l" },
@@ -25,10 +26,10 @@ const STORY = {
     { id: "group-gate", status: "measured", text: "The group gate denies regardless of scopes.", source: "UC9" },
   ],
   talkTrack: [
-    { id: "say-first", title: "Say first", say: "Everything is simulated." },
+    { id: "say-first", title: "Say first", say: `Everything is simulated for ${AIRLINE.name}.` },
     { id: "group", title: "The group gate", say: "The policy decides, not the token." },
   ],
-  cast: { castHost: "airguard", castBrand: "AirGuard Airlines" },
+  cast: { castHost: AIRLINE.host, castBrand: AIRLINE.name },
 };
 const DIAGRAM = {
   title: "Delegation & entitlement", intro: "diagram intro",
@@ -113,6 +114,20 @@ const goTo = async (label, testid) => {
 };
 
 describe("shell", () => {
+  it("renders the shared airline cast across the landing agent, Help and talk track", async () => {
+    await ready();
+    expect(document.body.textContent).toContain(AIRLINE.name);
+    expect(document.body.textContent).toContain(AIRLINE.loyaltyProgram);
+    await userEvent.click(screen.getByTestId("help-link"));
+    const help = await screen.findByTestId("help-dialog");
+    expect(help).toHaveTextContent(AIRLINE.name);
+    const closes = within(help).getAllByRole("button", { name: "Close" });
+    fireEvent.click(closes[closes.length - 1]);
+    await waitFor(() => expect(screen.queryByTestId("help-dialog")).toBeNull());
+    await goTo("Talk track", "talk-track");
+    expect(document.body.textContent).toContain(AIRLINE.name);
+    expect(findRetiredNames(document.body.textContent)).toEqual([]);
+  });
   it("opens on the MOCK modal (no banner), shows the mode, and sends X-Workspace on API calls", async () => {
     await ready({ run: true });
     expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
@@ -346,7 +361,7 @@ describe("talk track and presenter mode", () => {
   it("lists the talk track; presenter mode shows the say-text; Esc leaves", async () => {
     await ready();
     await userEvent.click(screen.getByRole("link", { name: "Talk track" }));
-    expect(screen.getByTestId("talk-track")).toHaveTextContent("Everything is simulated.");
+    expect(screen.getByTestId("talk-track")).toHaveTextContent(`Everything is simulated for ${AIRLINE.name}.`);
     await userEvent.click(screen.getByRole("link", { name: "Delegation & entitlement" }));
     await userEvent.click(screen.getByTestId("mode-modal-ok")); // the modal owns the keyboard while it is open
     await userEvent.keyboard("p");

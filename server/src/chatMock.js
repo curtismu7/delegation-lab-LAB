@@ -26,7 +26,7 @@ const cast = VERTICALS[DEFAULT_VERTICAL] ?? VERTICALS.airlines;
 
 const TOOL_ALIASES = [
   { re: /itinerar|trip|booking.*show|show.*booking|flight/, tool: cast.castReadTool, label: 'the read tool' },
-  { re: /profile|member|skymiles|loyalty|status/, tool: cast.castSensitiveTool, label: 'the sensitive read tool' },
+  { re: /profile|member|pingair miles|skymiles|loyalty|status/, tool: cast.castSensitiveTool, label: 'the sensitive read tool' },
   { re: /refund|wire|withdraw|transfer|payout/, tool: cast.castWriteTool, label: 'the premium write tool' },
 ];
 

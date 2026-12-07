@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Delegation Lab: an AI agent at AirGuard Airlines (a fictional airline) acts for a consenting passenger. Consent mints a delegated token (act={agent}); the gateway validates the chain; a mock policy decides by group entitlement and tier. Standalone mock of the AI-DEMO2 UC1/UC9/UC21 contract.",
+  "description": "Delegation Lab: an AI agent at PingAir Airlines (a fictional airline) acts for a consenting passenger. Consent mints a delegated token (act={agent}); the gateway validates the chain; a mock policy decides by group entitlement and tier. Standalone mock of the AI-DEMO2 UC1/UC9/UC21 contract.",
   "license": "MIT",
   "workspaces": [
     "server",

@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withServer } from './helpers.js';
+import { AIRLINE } from '../src/brand/airlineBrand.js';
 
 const post = async (base, path, body) => {
   const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -21,6 +22,17 @@ test('mock chat: "show my itinerary" consents, calls, and answers PERMIT with th
     assert.equal(chat.json.run.stage, 'policy');
     assert.equal(chat.json.run.tool, 'get_itinerary');
     assert.equal(chat.json.run.token.act.sub, 'passenger-chat-agent');
+  });
+});
+
+test('mock chat: the shared loyalty program and the legacy spelling both select the profile tool', async () => {
+  await withServer(async (base) => {
+    for (const loyalty of [AIRLINE.loyaltyProgram, 'SkyMiles']) {
+      const chat = await post(base, '/api/chat', { message: `Pull up my ${loyalty} profile` });
+      assert.equal(chat.status, 200);
+      assert.equal(chat.json.run.tool, 'get_member_profile', loyalty);
+      assert.equal(chat.json.mode, 'mock');
+    }
   });
 });
 
