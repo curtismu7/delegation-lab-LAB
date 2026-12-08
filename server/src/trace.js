@@ -23,7 +23,7 @@ export function newTrace(incoming, rand = randomBytes) {
 
 // The mock hops of one gated call, with the raw request and response text of each.
 // Hops differ by stage: a gateway rejection stops early; a policy pass walks the full chain.
-export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier, user, act, groups, owner, ownerOnly = false }) {
+export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier, user, act, groups, owner, ownerOnly = false, token = null }) {
   const host = `gateway.${cast.castHost}.example`;
   const span = () => trace.span();
   const tp = (id) => formatTraceparent(trace.traceId, id);
@@ -43,7 +43,7 @@ export function buildHops({ trace, cast, stage, code, reason, tool, amount, tier
     ];
   }
   const hops = [
-    { n: 1, from: 'agent', to: 'gateway', label: 'Agent calls the tool with the delegated token', traceparent: tp(ids[0]),
+    { n: 1, from: 'agent', to: 'gateway', label: 'Agent calls the tool with the delegated token', traceparent: tp(ids[0]), ...(token ? { claims: token } : {}),
       request: `POST https://${host}/mcp/tool\nAuthorization: Bearer <delegated: ${tokenDesc}>\ntraceparent: ${tp(ids[0])}\ncontent-type: application/json\n\n${body}`,
       response: `traceparent: ${tp(ids[0])}` },
     { n: 2, from: 'gateway', to: 'gateway', label: 'Gateway validates the chain: sub/aud/exp, act.sub, actor allow-list', traceparent: tp(ids[1]),

@@ -48,10 +48,10 @@ function sentence(res) {
 
 function deniedBeforePolicy({ token, gate, tool, amount }) {
   const trace = newTrace(null);
-  const hops = buildHops({ trace, cast, stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, tier: null });
+  const hops = buildHops({ trace, cast, stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, tier: null, token });
   return {
     reply: `DENY at the gateway stage — ${gate.reason} The token was minted with act=${token.act.sub}, and the actor allow-list only names ${DEMO_AGENT}. This is the actor check (UC1's chain, UC9's neighbour): consent alone does not make an agent trusted.`,
-    run: { ok: false, headline: `DENY · ${gate.code}`, kind: 'tool', tool, amount, decision: 'DENY', stage: 'gateway', code: gate.code, reason: gate.reason, hops, hopsDemo: hopsOf({ hops, decision: 'DENY', stage: 'gateway', reason: gate.reason, tool, amount, tier: null }, { mode: 'mock' }), token: { sub: token.sub, act: token.act, aud: token.aud, exp: token.exp } },
+    run: { ok: false, headline: `DENY · ${gate.code}`, kind: 'tool', tool, amount, decision: 'DENY', stage: 'gateway', code: gate.code, reason: gate.reason, hops, hopsDemo: hopsOf({ hops, decision: 'DENY', stage: 'gateway', reason: gate.reason, tool, amount, tier: null }, { mode: 'mock' }), token },
   };
 }
 

@@ -22,6 +22,7 @@ import { mountChat } from './chatRoutes.js';
 import { mountShelfRoute } from './shelfLink.js';
 import { answerForUser, evaluateForUser } from './ownerHold.js';
 import { resetTurn } from './chatMock.js';
+import { consoleData } from './consoleData.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = process.env.WEB_DIST || path.resolve(HERE, '../../web/dist');
@@ -159,7 +160,7 @@ export function createApp({
     try {
       const verdict = answerForUser(store, ws, { id: req.params.id, approve: body.approve, as, cast: castFor(req), traceParent: req.headers.traceparent, mode: modeFrom(env) });
       res.set('traceparent', verdict.hops[0].traceparent);
-      return res.json({ ...verdict, hold: null, workspace: ws });
+      return res.json({ ...verdict, hold: null, workspace: ws, console: consoleData(verdict, { cast: castFor(req), mode: modeFrom(env) }) });
     } catch (error) {
       return res.status(error.status || 500).json({ error: error.code || 'internal_error', detail: error.message });
     }

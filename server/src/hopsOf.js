@@ -1,7 +1,7 @@
 // hopsOf: map this lab's own hop records (server/src/trace.js buildHops) to demo-hop/1, enriched
 // through the vendored hop-detail contract. Same decisions, same text; nothing invented. The old
 // hop shape stays in the API response so the existing PolicyGate/diagram UI keeps working.
-import { enrichHop, validateHop } from './vendor/hopDetail.mjs';
+import { enrichHop, redact } from './vendor/hopDetail.mjs';
 import catalog from './vendor/hop-catalog.json' with { type: 'json' };
 
 // Actor ids the evidence lanes.js knows. This lab's cast: agent, gateway, authz (policy), directory, tool.
@@ -76,6 +76,7 @@ export function hopsOf(run, { mode = 'mock' } = {}) {
   return run.hops.map((h) => enrichHop(
     {
       n: h.n,
+      // The existing textual evidence stays intact; the claims below are the retained decoded data.
       kind: kindFor(h, run),
       label: h.label,
       from: ACTOR[h.from] ?? h.from,
@@ -83,7 +84,7 @@ export function hopsOf(run, { mode = 'mock' } = {}) {
       verdict: verdictFor(h, run),
       mock: mode === 'mock',
       traceparent: h.traceparent,
-      request: parse(h.request),
+      request: { ...parse(h.request), ...(h.claims ? { claims: redact(h.claims, '', mode === 'mock' ? 'raw' : 'redact') } : {}) },
       response: parse(h.response),
     },
     catalog,

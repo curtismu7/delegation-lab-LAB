@@ -9,6 +9,7 @@ import { mintDelegatedToken, validateToken, LIMITS } from './delegation.js';
 import { evaluateForUser } from './ownerHold.js';
 import { buildHops, newTrace } from './trace.js';
 import { hopsOf } from './hopsOf.js';
+import { consoleData } from './consoleData.js';
 
 const MODEL_HOST = 'api.anthropic.com';
 const DEMO_AGENT = 'passenger-chat-agent';
@@ -50,9 +51,9 @@ function buildRunTool({ workspaces, cast, workspaceId }) {
       if (!gate.valid) {
         workspaces.record(workspaceId, { tool, amount, decision: 'DENY', reason: gate.reason, receipt: null, blocked: gate.code });
         const trace = newTrace(null);
-        const hops = buildHops({ trace, cast, stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, tier: null });
+        const hops = buildHops({ trace, cast, stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, tier: null, token });
         return { decision: 'DENY', stage: 'gateway', code: gate.code, reason: gate.reason, tool, amount, user, actor: agent,
-          hops, hopsDemo: hopsOf({ hops, decision: 'DENY', stage: 'gateway', reason: gate.reason, tool, amount }, { mode: 'real' }) };
+          hops, hopsDemo: hopsOf({ hops, decision: 'DENY', stage: 'gateway', reason: gate.reason, tool, amount }, { mode: 'real' }), token };
       }
       const verdict = evaluateForUser(workspaces, workspaceId, { token, tool, amount, forUser: args.forUser, cast, mode: 'real' });
       if (verdict.decision === 'HOLD') return { ...verdict, owner: verdict.hold.owner, holdId: verdict.hold.id };
@@ -78,7 +79,7 @@ export function mountChat(app, { getMode, env = process.env, workspaces, configF
       const hold = workspaces.state(workspaceId).hold;
       const pending = { hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null };
       if (out.error) return res.status(out.error.status).json({ error: out.error.code, message: out.error.message, ...pending });
-      return res.json({ mode: 'mock', reply: out.reply, ...pending, ...(out.run ? { run: out.run } : {}) });
+      return res.json({ mode: 'mock', reply: out.reply, ...pending, ...(out.run ? { run: out.run, console: consoleData(out.run, { cast: castFor(req), mode: 'mock' }) } : {}) });
     }
     const cfg = agentConfig(env, { envPrefix: 'AI' });
     if (!cfg.configured) return res.status(503).json({ error: 'agent_not_configured', message: cfg.reason });
@@ -98,7 +99,7 @@ export function mountChat(app, { getMode, env = process.env, workspaces, configF
       );
       const run = [...out.steps].reverse().find((step) => step.run)?.run;
       const hold = workspaces.state(workspaceId).hold;
-      res.json({ mode: 'real', reply: out.reply, steps: out.steps, hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null, ...(run ? { run } : {}), ...(out.stopped ? { stopped: out.stopped } : {}) });
+      res.json({ mode: 'real', reply: out.reply, steps: out.steps, hold: hold ? { id: hold.id, owner: hold.owner, requester: hold.requester } : null, ...(run ? { run, console: consoleData(run, { cast: castFor(req), mode: 'real' }) } : {}), ...(out.stopped ? { stopped: out.stopped } : {}) });
     } catch (e) {
       if (e instanceof AgentError) return res.status(e.status).json({ error: e.code, message: e.message });
       if (!(e instanceof AgentError) && e?.code && Number.isInteger(e.status)) return res.status(e.status).json({ error: e.code, message: e.message });
