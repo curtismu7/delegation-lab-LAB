@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import TopMenu from "../top-menu/TopMenu";
+import ShellBar from "../top-menu/ShellBar";
 
-// Keyboard behavior around the pinned TopMenu; its internal open state is never duplicated.
+// App-only keyboard behavior around the canonical ShellBar; no kit code is edited.
 export default function CompactTopMenu({ modeUnknown = false, modeUnavailable = false, ...props }) {
   const root = useRef(null);
   const menu = () => root.current?.querySelector('[data-testid="menu-button"]');
@@ -36,8 +36,13 @@ export default function CompactTopMenu({ modeUnknown = false, modeUnavailable = 
     return () => { document.removeEventListener("keydown", key, true); document.removeEventListener("pointerdown", outside, true); document.removeEventListener("click", restoreAfterAction, true); };
   }, []);
   return <span ref={root} className="compact-top-menu" inert={modeUnknown ? "" : undefined} aria-busy={modeUnknown} onClickCapture={(event) => {
-    const destination = event.target.closest('.sheet a[href^="#"]');
-    if (!destination || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    dismiss();
-  }}><TopMenu {...props} /></span>;
+    // The kit's desktop Reset emits the bridge; its sheet Reset does not.
+    if (event.target.closest('[data-testid="sheet-reset"]')) window.dispatchEvent(new CustomEvent("lab:top-menu-reset"));
+    const destination = event.target.closest('a[href^="#"]');
+    if (!destination) return;
+    // ShellBar's anchor handler has no modifier-key check. Let the browser handle
+    // a new-tab gesture instead of also navigating this tab.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { event.stopPropagation(); return; }
+    if (destination.closest(".sheet")) dismiss();
+  }}><ShellBar brand={{ mark: "DL", name: "Delegation Lab", href: "#agent" }} {...props} /></span>;
 }

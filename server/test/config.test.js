@@ -6,18 +6,17 @@ test('MODE defaults to Real when configured, else Mock; only mock/real accepted'
   assert.equal(modeFrom({}), 'mock');
   assert.equal(modeFrom({ MODE: 'mock' }), 'mock');
   assert.throws(() => modeFrom({ MODE: 'real' }), /not present/, 'Real requested without configuration is refused, never a silent fallback');
-  const realEnv = { DLB_REAL_URL: 'e', DLB_REAL_CLIENT_ID: 'i', DLB_REAL_CLIENT_SECRET: 's' };
+  const realEnv = { AI_ANTHROPIC_API_KEY: 'stub-key' };
   assert.equal(modeFrom(realEnv), 'real', 'default follows Real when configured');
   assert.equal(modeFrom({ ...realEnv, MODE: 'mock' }), 'mock');
   assert.equal(modeFrom({ ...realEnv, MODE: 'real' }), 'real');
   for (const MODE of ['live', 'prod', 'Mock', 'x']) assert.throws(() => modeFrom({ ...realEnv, MODE }), /not available/, MODE);
 });
 
-test('realAvailableFrom only checks PRESENCE (never the values) of the three DLB_REAL_* vars', () => {
+test('realAvailableFrom only checks PRESENCE (never the value) of AI_ANTHROPIC_API_KEY', () => {
   assert.equal(realAvailableFrom({}), false);
   assert.equal(realAvailableFrom({ DLB_REAL_URL: 'e' }), false);
-  assert.equal(realAvailableFrom({ DLB_REAL_URL: 'e', DLB_REAL_CLIENT_ID: 'i' }), false);
-  assert.equal(realAvailableFrom({ DLB_REAL_URL: 'e', DLB_REAL_CLIENT_ID: 'i', DLB_REAL_CLIENT_SECRET: 's' }), true);
+  assert.equal(realAvailableFrom({ AI_ANTHROPIC_API_KEY: 'stub-key' }), true);
 });
 
 test('hosted is only the exact string 1', () => {

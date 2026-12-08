@@ -17,7 +17,9 @@ Three ideas:
 
 Honesty note: earlier versions of this README (and the help dialog) described a different story, a money-movement HITL / MFA / CIBA band gate with $300, $600, $150 and $2500 bands. This repo's code never implemented that gate (no `/api/transfer`); the wording was inherited from a sibling lab and has been replaced by what the code does. The only dollar figures here are the UC21 tier ceilings ($2000 and $50000), which are mock values that follow the contract enforced live in AI-DEMO2, not figures checked against a real policy engine here.
 
-Mock + Real (rule 19): Mock is fully offline (mock gate, mock MFA, mock CIBA). Real toggle mechanics follow rule 19: unconfigured, it is disabled with a how-to tooltip and `POST /api/mode` answers 409. In this build Real is RESERVED — the toggle reports a configured `DLB_REAL_*` env, but no live policy-engine data path is wired yet; Mock is the story.
+Mock + Real (rule 19): Mock is fully offline. Real uses `AI_ANTHROPIC_API_KEY` from this lab's own `.env` to call the configured Anthropic Messages API for chat; the delegation token, gateway and policy remain labelled in-process simulations. Without the key, Real is disabled with a how-to tooltip and `POST /api/mode` answers 409. Agents verify Real with in-process SDK stubs, never a live model or tenant.
+
+This lab includes elkjs 0.12.2 (Eclipse Layout Kernel, https://github.com/kieler/elkjs/tree/0.12.2), used unmodified under the Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/).
 
 Scaffold copied from mcp-gateway-lab-LAB (fork rule 4 attribution); every surface here is this lab's own. No cross-repo imports.
 

@@ -29,7 +29,8 @@ const STORY = {
     { id: "say-first", title: "Say first", say: `Everything is simulated for ${AIRLINE.name}.` },
     { id: "group", title: "The group gate", say: "The policy decides, not the token." },
   ],
-  cast: { castHost: AIRLINE.host, castBrand: AIRLINE.name },
+  cast: { castHost: AIRLINE.host, castBrand: AIRLINE.name, castStarterBlurb: `Choose an itinerary, profile lookup or refund. ${AIRLINE.loyaltyProgram} decisions use the mock entitlement directory.` },
+  verticalLabels: { airlines: AIRLINE.name, retail: "Retail", health: "Health" },
 };
 const DIAGRAM = {
   title: "Delegation & entitlement", intro: "diagram intro",
@@ -92,7 +93,7 @@ function mockFetch() {
     return json({}, 404);
   });
 }
-beforeEach(() => { override = {}; mockFetch(); window.location.hash = ""; });
+beforeEach(() => { override = {}; mockFetch(); window.history.replaceState(null, "", "/"); });
 
 const ready = async ({ run = false } = {}) => {
   render(<App />);
@@ -109,7 +110,7 @@ const ready = async ({ run = false } = {}) => {
 
 // The lab now opens on the agent chat; a test that exercises another tab clicks its nav link first.
 const goTo = async (label, testid) => {
-  await userEvent.click(within(await screen.findByTestId("top-menu")).getByRole("link", { name: label }));
+  await userEvent.click(within(await screen.findByTestId("shell-bar")).getByRole("link", { name: label }));
   await screen.findByTestId(testid);
 };
 
@@ -118,6 +119,7 @@ describe("shell", () => {
     await ready();
     expect(document.body.textContent).toContain(AIRLINE.name);
     expect(document.body.textContent).toContain(AIRLINE.loyaltyProgram);
+    await userEvent.click(screen.getByTestId("help-menu"));
     await userEvent.click(screen.getByTestId("help-link"));
     const help = await screen.findByTestId("help-dialog");
     expect(help).toHaveTextContent(AIRLINE.name);
@@ -142,34 +144,40 @@ describe("shell", () => {
     expect(ev.opts.headers["x-workspace"] ?? ev.opts.headers?.get?.("x-workspace")).toMatch(/^[a-z0-9-]{1,40}$/);
   });
   it("Reset calls /api/reset", async () => {
-    await ready();
+    await ready({ run: true });
     await userEvent.click(screen.getByTestId("reset"));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/reset" && c.opts.method === "POST")).toBe(true));
   });
   it("final UI keeps every destination and tool reachable, including in the compact sheet", async () => {
     await ready();
+    await userEvent.click(screen.getByTestId("mode-modal-ok"));
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
-    const menu = screen.getByTestId("top-menu");
+    const menu = screen.getByTestId("shell-bar");
     for (const name of ["Agent chat", "Delegation & entitlement", "Diagram", "Talk track"]) expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
     await screen.findByTestId("shelf-link");
-    for (const id of ["mode-seg", "vertical-select", "presenter", "talk-track-toggle", "shelf-link", "help-link", "view-menu", "version", "postman-download", "reset"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    for (const id of ["mode-seg", "presenter", "talk-track-toggle", "shelf-link", "help-menu", "view-menu", "reset"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("help-menu"));
+    for (const id of ["help-link", "version", "postman-download"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByTestId("view-menu"));
+    expect(screen.getByTestId("vertical-select")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("view-menu"));
     expect(screen.getByRole("link", { name: "Shelf", exact: true })).toHaveAttribute("href", "https://shelf.example");
-    await userEvent.click(screen.getByTestId("mode-modal-ok"));
     await userEvent.click(screen.getByTestId("menu-button"));
     const sheet = screen.getByTestId("menu-sheet");
-    for (const name of ["Delegation & entitlement", "Diagram", "Present", "Shelf", "Help", "Reset"]) expect(within(sheet).getByText(name, { exact: true })).toBeInTheDocument();
+    for (const name of ["Delegation & entitlement", "Diagram", "Present", "Shelf", "Help for this lab", "Reset"]) expect(within(sheet).getByText(name, { exact: true })).toBeInTheDocument();
     expect(within(sheet).getAllByText("Talk track", { exact: true })).toHaveLength(2); // destination and tool
-    expect(within(sheet).getByLabelText("Vertical")).toBeInTheDocument();
-    expect(within(sheet).getByRole("button", { name: "Postman" })).toBeInTheDocument();
-    expect(within(sheet).getByRole("group", { name: "Mode" })).toBeInTheDocument();
+    expect(within(sheet).getByTestId("sheet-vertical-select")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Download Postman collection" })).toBeInTheDocument();
+    // Criterion 28 at this pin: mode stays in the header; the phone sheet carries the remaining tools.
     expect(document.querySelector('[data-testid="help-dialog"] h2')).toBeNull();
     await userEvent.click(within(sheet).getByRole("link", { name: "Diagram", exact: true }));
     await waitFor(() => expect(screen.getByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument());
-    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
     expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(screen.getByTestId("menu-button"));
     await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram", exact: true }));
-    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
     expect(screen.getByTestId("menu-button")).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(screen.getByTestId("view-menu"));
     const view = screen.getByTestId("view-pop");
@@ -179,9 +187,10 @@ describe("shell", () => {
     expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
     const css = fs.readFileSync(path.join(process.cwd(), "src", "app.css"), "utf8");
     expect(css).toMatch(/html\s*\{\s*font-size:\s*var\(--fs,\s*16px\);/);
-    expect(css).toMatch(/@container shell \(max-width: 1599\.99px\)[\s\S]*?\.shell-bar h1 \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
-    expect(css).toMatch(/@container shell \(max-width: 1599\.99px\)[\s\S]*?\}\s*@media \(min-width: 1600px\)/);
-    expect(css).not.toMatch(/@media \(min-width: 1200px\) and \(max-width: 1599px\)/);
+    // The header's responsive CSS is vendored, never overridden by the lab.
+    const shellCss = fs.readFileSync(path.join(process.cwd(), "src", "top-menu", "top-menu.css"), "utf8");
+    expect(shellCss).toContain(".shell-bar--std");
+    expect(css).not.toMatch(/\.shell-bar\s*\{/);
     expect(document.querySelector('[data-testid="help-dialog"] h2')).toBeNull();
   });
   it("compact navigation dismisses with Escape and restores focus after Escape or destination selection", async () => {
@@ -189,16 +198,16 @@ describe("shell", () => {
     await userEvent.click(screen.getByTestId("mode-modal-ok"));
     await userEvent.click(screen.getByTestId("menu-button"));
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
     expect(screen.getByTestId("menu-button")).toHaveFocus();
     await userEvent.click(screen.getByTestId("menu-button"));
     await userEvent.click(within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram", exact: true }));
-    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
     expect(screen.getByTestId("menu-button")).toHaveFocus();
   });
   it.each([
-    { tool: "Help", dialog: "help-dialog" },
-    { tool: "test-version", dialog: "release-notes" },
+    { tool: "Help for this lab", dialog: "help-dialog" },
+    { tool: "What's new in test-version", dialog: "release-notes" },
   ])("keeps focus inside the compact $tool dialog after the next animation frame", async ({ tool, dialog }) => {
     await ready();
     await userEvent.click(screen.getByTestId("mode-modal-ok"));
@@ -234,7 +243,8 @@ describe("shell", () => {
     await goTo("Delegation & entitlement", "verdict");
     expect(toolbar).not.toHaveAttribute("inert");
     expect(toolbar).toHaveAttribute("aria-busy", "false");
-    expect(toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')).toHaveLength(2);
+    await userEvent.click(screen.getByTestId("menu-button"));
+    expect(toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')).toHaveLength(1);
     for (const group of toolbar.querySelectorAll('.seg[role="group"][aria-label="Mode"]')) {
       expect(group).toHaveAttribute("inert");
       expect(group).toHaveAttribute("aria-disabled", "true");
@@ -242,10 +252,11 @@ describe("shell", () => {
     }
     expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(screen.getByRole("link", { name: "Diagram", exact: true }));
+    await userEvent.click(screen.getByTestId("sheet-nav-diagram"));
     expect(await screen.findByRole("group", { name: "Diagram", exact: true })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Talk track", exact: true }));
     expect(screen.getByTestId("talk-track")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("help-menu"));
     await userEvent.click(screen.getByTestId("help-link"));
     expect(screen.getByTestId("help-dialog")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
@@ -258,14 +269,15 @@ describe("shell", () => {
     await ready();
     await userEvent.click(screen.getByTestId("mode-modal-ok"));
     await goTo("Delegation & entitlement", "verdict"); // the assertion below expects the gate tab to remain current
-    const diagram = screen.getByRole("link", { name: "Diagram", exact: true });
+    await userEvent.click(screen.getByTestId("menu-button"));
+    const diagram = await within(await screen.findByTestId("menu-sheet")).findByRole("link", { name: "Diagram", exact: true });
     const plainClick = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
     expect(diagram.dispatchEvent(plainClick)).toBe(true);
     expect(diagram).not.toHaveAttribute("aria-current");
-    // A trusted modifier-click opens a new tab natively; replaceState must not mutate this tab.
+    // A modified destination click opens a new tab; this tab's current section never changes.
     expect(screen.getByTestId("verdict")).toBeInTheDocument();
-    expect(screen.queryByTestId("menu-sheet")).toBeNull();
-    expect(screen.getByRole("link", { name: "Delegation & entitlement" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("menu-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("nav-gate")).toHaveAttribute("aria-current", "page");
   });
   it("View selection persists and blocked storage retains the current selection", async () => {
     await ready();
@@ -303,7 +315,8 @@ describe("delegation & entitlement tab", () => {
     await goTo("Delegation & entitlement", "verdict");
     await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=airlines")).toBe(true));
     expect(calls.some((c) => c.url === "/api/tool")).toBe(false);
-    await userEvent.selectOptions(screen.getByTestId("vertical-select"), "retail");
+    await userEvent.click(screen.getByTestId("view-menu"));
+    await userEvent.click(screen.getByTestId("view-vertical-retail"));
     await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/scenarios?vertical=retail"))).toBe(true));
     await userEvent.click(await screen.findByRole("button", { name: /UC9: not in the required group/ }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/tool?vertical=retail")).toBe(true));
@@ -417,7 +430,7 @@ describe("mode modal on every tab, presenter mode, hosted mode and the unknown s
     await screen.findByRole("alert");
     expect(screen.queryByTestId("mode-modal")).toBeNull();
   });
-  it("Real: no modal until /api/info answers (no MOCK flash), then REAL with the line that says no live-gateway data path is wired", async () => {
+  it("Real: no modal until /api/info answers (no MOCK flash), then REAL labels the configured chat and simulated delegation", async () => {
     let release; const held = new Promise((r) => { release = r; });
     override.info = async () => { await held; return { ok: true, status: 200, json: async () => ({ mode: "real", simulated: true, hosted: false, realAvailable: true }) }; };
     render(<App />);
@@ -428,8 +441,9 @@ describe("mode modal on every tab, presenter mode, hosted mode and the unknown s
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
     expect(screen.getByTestId("mode-modal")).toHaveTextContent("REAL");
     expect(screen.getByTestId("mode-modal")).toHaveTextContent(MODE_LINES.real);
-    expect(MODE_LINES.real).toMatch(/no live-gateway data path yet/);
-    expect(MODE_LINES.real).toMatch(/still the mock/);
+    expect(MODE_LINES.real).toMatch(/configured Messages API/);
+    expect(MODE_LINES.real).toMatch(/in-process mock/);
+    expect(MODE_LINES.real).toMatch(/no real .* tenant/);
   });
 });
 
