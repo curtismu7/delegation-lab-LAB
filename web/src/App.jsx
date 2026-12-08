@@ -6,11 +6,10 @@ import HelpDialog from "./help-dialog/HelpDialog";
 import ModeModal from "./mode-modal/ModeModal";
 import AgentRunTab from "./AgentRunTab.jsx";
 import { helpSections } from "./helpContent";
-import ShelfLink from "./components/ShelfLink";
-import VerifyMark from "./components/VerifyMark.jsx";
-import CompactTopMenu from "./components/CompactTopMenu";
+import CompactTopMenu from "./components/CompactTopMenu.jsx";
 import ReturnLink from "./return-link/ReturnLink.jsx";
-import { readReturnContext } from "./return-link/returnTargets.js";
+import VerifyMark from "./components/VerifyMark.jsx";
+import { readReturnContext, returnLinkFor } from "./return-link/returnTargets.js";
 import { scenarioFor, verticalFor } from "./handoffMap";
 import { getJson, resetWorkspace, setMode } from "./api";
 import { applyFontSize } from "./top-menu/TopMenu";
@@ -23,13 +22,13 @@ export const TABS = [
 ];
 // The agent chat is the default view (criterion 21); the mechanics tabs stay after it.
 const DEFAULT_TAB = "agent";
-// The Real-or-mock modal's lines (it replaced the simulation banner). It never claims a mode before it knows: until /api/info answers (or if it fails) it is
-// not shown (mode null). Hosted is Mock only and has its own Mock line. Real is reserved in this build.
+// The Real-or-mock modal (the simulation banner's replacement). Wait for /api/info before naming a mode.
+// Real uses the configured Messages API; this lab's gateway and policy still run in-process with mock tokens.
 const TAIL = "Nothing here calls a real gateway, identity provider or tenant.";
 export const MODE_LINES = {
   mock: `Simulated: a mock delegated token chain, a mock gateway policy and a mock entitlement directory. ${TAIL}`,
   hosted: `Hosted simulation: a mock delegated token chain, a mock gateway policy and a mock entitlement directory. ${TAIL}`,
-  real: "Real is configured, but this build has no live-gateway data path yet: every run is still the mock delegated token chain, mock gateway policy and mock entitlement directory.",
+  real: "REAL: the configured Messages API answers the chat. Every delegation token, gateway and entitlement decision is a labelled in-process mock; no real airline, identity provider or tenant is called.",
 };
 
 const stored = (key, fallback, allowed = null) => {
@@ -68,6 +67,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [resetMsg, setResetMsg] = useState("");
+  const modeUnavailable = info === null;
 
   useEffect(() => { getJson("/api/info").then(setInfo, () => setInfo(null)); }, []);
   useEffect(() => { getJson("/api/shelf").then((j) => setShelfUrl(j?.shelfUrl || null), () => setShelfUrl(null)); }, []);
@@ -95,11 +95,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", on);
   }, []);
 
-  const reset = useCallback(async () => {
+  const clearWorkspace = useCallback(async () => {
     const ok = await resetWorkspace().catch(() => false);
     setResetSignal((n) => n + 1);
-    setResetMsg(ok ? "Reset: your workspace's directory flips and runs are back to defaults." : "Reset failed on the server; the view was reset.");
+    setResetMsg(ok ? "Reset: your workspace's directory flips and runs are back to defaults." : "Reset failed on the server; the run and conversation were preserved.");
+    return ok;
   }, []);
+
+  const reset = useCallback(() => {
+    // Desktop Reset dispatches the kit's bridge itself; the phone sheet needs this bridge.
+    // Agent + Evidence receives the kit's desktop bridge, or CompactTopMenu's sheet bridge.
+    // Either way a live hold is denied before Start over calls clearWorkspace.
+    if (tab !== "agent") clearWorkspace();
+  }, [tab, clearWorkspace]);
 
   const switchMode = useCallback(async (next) => {
     if (!info || next === info.mode) return;
@@ -110,47 +118,36 @@ export default function App() {
 
   const hosted = story ? !!story.hosted : info ? !!info.hosted : null;
   const modeLines = { mock: hosted === true ? MODE_LINES.hosted : MODE_LINES.mock, real: MODE_LINES.real };
-  const compactMode = (next) => { if (next === "real" && info?.realAvailable === false) { setResetMsg(info?.realReason || "Real is not configured. Mock keeps working."); return; } switchMode(next); };
-  const navigation = <nav className="shell-bar__nav sheet__nav" aria-label="Lab sections">{TABS.map((t) => <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined} onClick={(event) => {
-    // Preserve Cmd/Ctrl/Shift/Alt-click, middle-click and other native anchor behavior.
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    select(t.id);
-  }}>{t.label}</a>)}</nav>;
+  const navigation = { items: TABS, current: tab, onSelect: select };
+  const returnTo = (() => { try { return returnLinkFor("delegation-lab"); } catch { return null; } })();
+  const switchModeAvailable = useCallback(async (next) => {
+    if (modeUnavailable) return;
+    await switchMode(next);
+  }, [modeUnavailable, switchMode]);
   return (
     <div className={`app${presenter ? " app--presenter" : ""}`}>
-      <header className="shell-bar">
-        <span className="shell-brand">
-          <span className="shell-logo" aria-hidden="true">DL</span>
-          <span className="shell-brand__text"><h1>Delegation Lab</h1></span>
-          <span hidden data-testid="mode-badge">{info && info.mode === "real" ? "Real" : "Mock"}</span>
-        </span>
+      <div className="app-shell">
+        <span hidden data-testid="mode-badge">{info && info.mode === "real" ? "Real" : "Mock"}</span>
         <CompactTopMenu
-          postman={{ repo: "curtismu7/delegation-lab-LAB", slug: "delegation-lab" }}
-          mode={{ value: info?.mode === "real" ? "real" : info?.mode === "mock" ? "mock" : "unknown", onChange: switchMode, realAvailable: info ? info.realAvailable : false, realHintAlways: !info, realHint: info ? "Real is owner-run and RESERVED in this build: the toggle reports it, the live-gateway data path is not wired yet." : "Loading the lab's configured mode." }}
           modeUnknown={info === undefined}
-          modeUnavailable={info === null}
-          vertical={{ value: vertical, onChange: setVertical, options: story ? story.verticals : ["airlines"] }}
+          modeUnavailable={modeUnavailable}
+          brand={{ mark: "DL", name: "Delegation Lab", href: "#agent" }}
+          nav={navigation}
+          postman={{ repo: "curtismu7/delegation-lab-LAB", slug: "delegation-lab" }}
+          mode={{ value: info?.mode === "real" ? "real" : info?.mode === "mock" ? "mock" : "unknown", onChange: switchModeAvailable, realAvailable: !!info?.realAvailable, realFill: true, realHint: info?.realAvailable ? "Real sends the chat to the configured Messages API. Delegation tokens, the gateway and policy remain an in-process simulation." : (info?.realReason || "Real uses AI_ANTHROPIC_API_KEY only; the delegated token, gateway and policy remain mocked.") }}
+          vertical={{ value: vertical, onChange: setVertical, options: story ? (story.verticalLabels ? Object.entries(story.verticalLabels).map(([id, label]) => ({ id, label })) : story.verticals) : ["airlines"] }}
           theme={{ value: theme, onChange: setTheme }}
           fontSize={{ value: fontSize, onChange: setFontSize }}
           shelfUrl={shelfUrl || undefined}
+          extra={{ node: <VerifyMark id="delegation-lab" />, sheet: <VerifyMark id="delegation-lab" /> }}
+          returnTo={returnTo || undefined}
           present={{ active: presenter, onToggle: () => setPresenter((v) => !v) }}
-          talkTrack={{ active: tab === "talk", onToggle: () => select("talk") }}
+          talkTrack={{ active: tab === "talk", onToggle: () => select(tab === "talk" ? "agent" : "talk") }}
           help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
           version={info?.version || null}
           onReset={reset}
-          extra={<span className="shell-extras"><VerifyMark id="delegation-lab" /><ReturnLink app="delegation-lab" variant="header" /></span>}
-        >
-          {navigation}
-          <span className="seg app-mode-sheet" role="group" aria-label="Mode" inert={!info ? "" : undefined} aria-busy={info === undefined} aria-disabled={info === null}>
-            <button type="button" aria-pressed={info?.mode === "mock"} title={!info ? "The lab's configured mode is unavailable." : undefined} onClick={() => compactMode("mock")}>Mock</button>
-            <button type="button" aria-pressed={info?.mode === "real"} aria-disabled={info?.realAvailable === false} title={!info ? "The lab's configured mode is unavailable." : info?.realAvailable === false ? "Real is reserved in this build; no live-gateway data path is wired." : undefined} onClick={() => compactMode("real")}>Real</button>
-          </span>
-          <label className="top-menu__ctl app-vertical-sheet">Vertical <select aria-label="Vertical" value={vertical} onChange={(e) => setVertical(e.target.value)}>{(story ? story.verticals : ["airlines"]).map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
-          <button type="button" className="tbtn app-postman" onClick={() => document.querySelector('[data-testid="postman-download"]')?.click()}>Postman</button>
-          <ReturnLink app="delegation-lab" variant="header" className="tbtn app-return-sheet" />
-        </CompactTopMenu>
-      </header>
+        />
+      </div>
       <main className="page">
         <ReturnLink app="delegation-lab" />
         {error && <p className="app-error" role="alert">Could not load the lab ({error}). Is the server running?</p>}
@@ -164,7 +161,7 @@ export default function App() {
                   {story.talkTrack.filter((t) => (tab === "gate" ? ["say-first", "consent", "gateway", "group", "tier", "unverified"] : ["say-first"]).includes(t.id)).map((t) => <p key={t.id}><strong>{t.title}.</strong> {t.say}</p>)}
                 </aside>
               )}
-              {tab === "agent" && <AgentRunTab key={vertical} vertical={vertical} resetSignal={resetSignal} onRun={setLastRun} cast={story.cast} />}
+              {tab === "agent" && <AgentRunTab key={vertical} vertical={vertical} resetSignal={resetSignal} onRun={setLastRun} cast={story.cast} real={info?.mode === "real"} onReset={clearWorkspace} />}
               {tab === "gate" && <PolicyGate key={vertical} vertical={vertical} story={story} resetSignal={resetSignal} requestedId={requested} onSelect={pickScenario} onRun={setLastRun} />}
               {tab === "diagram" && <DiagramTab vertical={vertical} resetSignal={resetSignal} run={lastRun} />}
               {tab === "talk" && <TalkTrack talk={story.talkTrack} />}

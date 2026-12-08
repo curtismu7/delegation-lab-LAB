@@ -1,6 +1,6 @@
 // Opened from Customer Agent LAB: the strip and the header button show, the mapped scenario and vertical are preselected.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -20,6 +20,7 @@ vi.mock("./components/ShelfLink", () => ({ default: () => null }));
 import App from "./App";
 
 const NOTE = { name: "Opened from Customer Agent LAB" };
+const openHandoff = () => { window.history.replaceState(null, "", "/?from=customer-agent&uc=UC9A&vertical=banking"); };
 afterEach(() => { cleanup(); calls.length = 0; window.history.replaceState(null, "", "/"); });
 
 describe("hand-off from Customer Agent LAB", () => {
@@ -45,14 +46,17 @@ describe("hand-off from Customer Agent LAB", () => {
   });
 
   it("UC9A in banking: the strip is first in the page, header Back; live-flip and finance are preselected", async () => {
-    window.history.replaceState(null, "", "/?from=customer-agent&uc=UC9A&vertical=banking");
+    openHandoff();
     render(<App />);
     const note = screen.getByRole("note", NOTE);
     expect(note.textContent).toContain("UC9A");
     expect(screen.queryByTestId("banner")).toBeNull();
-    expect(document.querySelector("header.shell-bar .shell-right button.return-link--header")).not.toBeNull(); // header Back in the shell bar TopMenu
+    expect(document.querySelector('header.shell-bar .shell-right a[data-testid="return-link"]')).not.toBeNull(); // canonical header Back
     expect(document.querySelector("main").firstElementChild).toBe(note); // shell bar first, then main with the hand-off strip first (the banner is gone)
-    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(3); // desktop header, compact sheet and page strip
+    expect(screen.getByTestId("return-link")).toBeInTheDocument(); // canonical header
+    fireEvent.click(screen.getByTestId("menu-button"));
+    expect(screen.getByTestId("sheet-return-link")).toBeInTheDocument(); // the same canonical link in the phone sheet
+    expect(screen.getByRole("button", { name: /Back to Customer Agent LAB/ })).toBeInTheDocument(); // page strip
     await waitFor(() => expect(screen.getByTestId("pg").textContent).toBe("live-flip"));
     expect(calls).toContain("/api/scenarios?vertical=finance");
   });

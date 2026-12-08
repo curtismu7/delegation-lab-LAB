@@ -23,6 +23,15 @@ test('the web Docker build stage includes the server brand module before Vite ru
   assert.ok(!ignores.some((line) => line === 'server' || line === 'server/' || line === '**/server' || line === '**/server/'), 'the build-stage brand COPY is not excluded');
 });
 
+test('the production entry loads the agent-run layout stylesheet', () => {
+  assert.match(read('web/src/main.jsx'), /^import "\.\/agent-run\/agent-run\.css";$/m);
+  assert.match(read('web/src/agent-run/agent-run.css'), /^\.work \{[^}]*display: flex;/m);
+});
+
+test('the document base keeps relative kit assets inside the lab prefix', () => {
+  assert.match(read('web/index.html'), /<base href="\.\/" \/>/);
+});
+
 test('the shelf entry is valid and portable: relative composeFile, loopback url, health path', () => {
   const e = JSON.parse(read('docs/shelf-entry.json')).demos[0];
   assert.equal(e.id, 'delegation-lab');
@@ -58,13 +67,14 @@ test('generated files and any built web assets carry the shared airline and no r
 });
 
 test('no shipped text names a real customer, company or tenant', () => {
-  // server/src/vendor/* is byte-for-byte canonical (shared/hop-detail, sha256-pinned upstream);
-  // its catalog names another lab's hop kind, which is content, not this lab naming a customer.
+  // Vendored catalogs and Story phrase keys name other labs; their pin tests protect the bytes.
+  // Scan lab-authored text, not those shared data identifiers.
   const skip = new Set(['node_modules', 'dist', '.git', 'package-lock.json', 'vendor']);
+  const sharedStory = path.join(root, 'web', 'src', 'story');
   const hits = [];
   const walk = (dir) => {
     for (const name of fs.readdirSync(dir)) {
-      if (skip.has(name)) continue;
+      if (skip.has(name) || dir.startsWith(sharedStory)) continue;
       const p = path.join(dir, name);
       if (fs.statSync(p).isDirectory()) walk(p);
       else if (!['repo.test.mjs', 'story.test.js', 'content-pack.test.mjs'].some((n) => p.endsWith(n))) {

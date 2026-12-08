@@ -1,7 +1,7 @@
 // Scenario 8: the agent column holds a relayed change for its owner. The buttons answer the
 // workspace's hold, not the model, and the held hops continue into the final dispatch/refusal.
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import AgentRunTab from "./AgentRunTab.jsx";
 import { buildHops, newTrace } from "../../server/src/trace.js";
 import { hopsOf } from "../../server/src/hopsOf.js";
@@ -24,6 +24,14 @@ const serverHeld = () => {
   const raw = { decision: 'HOLD', stage: 'policy', code: 'owner_confirmation_required', reason: 'companionUser must confirm on their own device (simulated).', tool: 'update_meal_request', tier: 'Standard', groups: ['privileged'], requestedBy: 'demoUser', hold: { id: 'hold-1', owner: 'companionUser' }, hops };
   return { ...raw, hopsDemo: hopsOf(raw) };
 };
+
+async function choosePrompt(text) {
+  const picker = screen.getByTestId("wtt-select");
+  const value = within(picker).getByRole("option", { name: text }).value;
+  fireEvent.change(picker, { target: { value } });
+  // This lab's picker fills the composer, then the visitor submits it.
+  fireEvent.click(screen.getByTestId("composer-send"));
+}
 
 const finalRun = (approve) => ({
   ...HELD, decision: approve ? "PERMIT" : "DENY", code: approve ? "owner_confirmed" : "owner_declined",
@@ -48,7 +56,7 @@ async function setup(approve, answerRun = null) {
   });
   render(<AgentRunTab />);
   await screen.findByTestId("agent-run");
-  fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+  await choosePrompt("Change my companion's meal request to vegetarian");
   await screen.findByTestId("owner-approval");
   return { calls, resolveAnswer: () => resolveAnswer() };
 }
@@ -74,8 +82,8 @@ describe("scenario 8 owner confirmation", () => {
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
     expect(screen.getByTestId("turn-governance")).toHaveTextContent("PERMIT");
     expect(screen.getByTestId("turn-governance")).not.toHaveTextContent("HOLD");
-    expect(screen.getByTestId("run-record")).toHaveTextContent("Requested bydemoUser");
-    expect(screen.getByTestId("run-record")).toHaveTextContent("Confirmed bycompanionUser");
+    expect(screen.getByTestId("owner-record")).toHaveTextContent("Requested bydemoUser");
+    expect(screen.getByTestId("owner-record")).toHaveTextContent("Confirmed bycompanionUser");
     expect(screen.getByTestId("row-3")).toHaveTextContent("CIBA approved");
     expect(screen.getByTestId("row-4")).toBeVisible();
     expect(screen.getByTestId("evidence-count")).toHaveTextContent("4 of 4 hops");
@@ -108,8 +116,29 @@ describe("scenario 8 owner confirmation", () => {
     await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent(reply));
     expect(screen.getByTestId("owner-approval")).toBeVisible();
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("WAITING FOR APPROVAL");
-    expect(screen.getByTestId("run-record")).toHaveTextContent("Requested bydemoUser");
+    expect(screen.getByTestId("owner-record")).toHaveTextContent("Requested bydemoUser");
     expect(screen.getAllByTestId("turn-answer-text").at(-1)).not.toHaveTextContent("undefined");
+  });
+
+  it("Start over preserves the run when hold denial fails; reset is never called", async () => {
+    const onReset = vi.fn(async () => true);
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: HELD.hold, run: HELD }) });
+      if (String(url).endsWith("/api/hold")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: HELD.hold }) });
+      if (String(url).endsWith("/api/hold/hold-1")) return Promise.resolve({ ok: false, status: 503, json: async () => ({ message: "The owner device could not answer." }) });
+      throw new Error(`unexpected ${url}`);
+    });
+    render(<AgentRunTab onReset={onReset} />);
+    await screen.findByTestId("agent-run");
+    await choosePrompt("Change my companion's meal request to vegetarian");
+    await screen.findByTestId("owner-approval");
+    fireEvent(window, new CustomEvent("lab:top-menu-reset"));
+    await waitFor(() => expect(screen.getByTestId("start-over-note")).toHaveTextContent("could not be denied"));
+    expect(onReset).not.toHaveBeenCalled();
+    expect(screen.getByTestId("owner-approval")).toBeVisible();
+    expect(screen.getByTestId("evidence-count")).toHaveTextContent("2 of 2 hops");
+    const denied = globalThis.fetch.mock.calls.find(([url]) => String(url).endsWith("/api/hold/hold-1"));
+    expect(JSON.parse(denied[1].body)).toEqual({ approve: false, as: "companionUser" });
   });
 
   it("renders the server's real six-hop HOLD through tool-held and owner request, beside the chips", async () => {
@@ -119,10 +148,10 @@ describe("scenario 8 owner confirmation", () => {
     });
     render(<AgentRunTab />);
     await screen.findByTestId("agent-run");
-    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    await choosePrompt("Change my companion's meal request to vegetarian");
     await screen.findByTestId("owner-approval");
-    expect(screen.getByTestId("wtt")).toBeVisible();
-    expect(screen.getByTestId("wtt-stops")).toBeVisible();
+    expect(screen.getByTestId("wtt-select")).toBeVisible();
+    expect(within(screen.getByTestId("wtt-select")).getByRole("group", { name: "Try a case that stops" })).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("6 of 6 hops"));
     expect(screen.getByTestId("row-5")).toHaveTextContent("Held · held");
     expect(screen.getByTestId("row-6")).toHaveTextContent("CIBA request · held");
@@ -145,10 +174,10 @@ describe("scenario 8 owner confirmation", () => {
     });
     render(<AgentRunTab />);
     await screen.findByTestId("agent-run");
-    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    await choosePrompt("Change my companion's meal request to vegetarian");
     expect(await screen.findByTestId("owner-approval")).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve as companionUser" })).toBeEnabled();
-    expect(screen.getByTestId("wtt")).toBeVisible();
+    expect(screen.getByTestId("wtt-select")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Approve as companionUser" }));
     await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent("companionUser confirmed"));
     await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
@@ -199,7 +228,7 @@ describe("scenario 8 owner confirmation", () => {
     await screen.findByTestId("agent-run");
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("owner-approval")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    await choosePrompt("Change my companion's meal request to vegetarian");
     await waitFor(() => expect(screen.getByTestId("chat-error")).toHaveTextContent("The model could not answer"));
     expect(await screen.findByTestId("owner-approval")).toBeVisible();
   });
@@ -211,7 +240,7 @@ describe("scenario 8 owner confirmation", () => {
       if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser" }, run: { decision: "PERMIT", stage: "policy", code: "allowed", reason: "The itinerary is available.", hops: [], hopsDemo: [{ ...HELD.hopsDemo[0], title: "Tool", kind: "tool-dispatched", verdict: "ok", label: "PERMIT: dispatch itinerary" }] } }) });
       return originalFetch(url, opts);
     });
-    fireEvent.click(screen.getByRole("button", { name: "Show my itinerary" }));
+    await choosePrompt("Show my itinerary");
     await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent("The itinerary is available"));
     expect(screen.getByTestId("owner-approval")).toBeVisible();
     expect(screen.getByTestId("now-line")).not.toHaveTextContent("Waiting");
@@ -231,7 +260,7 @@ describe("scenario 8 owner confirmation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message the agent" }), { target: { value: "reset" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
-    expect(screen.getByTestId("wtt")).toBeVisible();
+    expect(screen.getByTestId("wtt-select")).toBeVisible();
   });
 
   it("Approval after requester-group removal completes DENY evidence and updates the run record", async () => {
@@ -250,8 +279,8 @@ describe("scenario 8 owner confirmation", () => {
     await waitFor(() => expect(screen.getByTestId("turn-answer-text")).toHaveTextContent("no longer in the required privileged group"));
     expect(screen.getByTestId("verdict-banner")).toHaveTextContent("REFUSED");
     await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
-    expect(screen.getByTestId("run-record")).toHaveTextContent("Confirmed bycompanionUser");
-    expect(screen.getByTestId("run-record")).toHaveTextContent("DENY · group_entitlement");
+    expect(screen.getByTestId("owner-record")).toHaveTextContent("Confirmed bycompanionUser");
+    expect(screen.getByTestId("owner-record")).toHaveTextContent("DENY · group_entitlement");
     expect(screen.getByTestId("turn-governance")).toHaveTextContent("DENY");
     expect(screen.getByTestId("row-4")).toHaveTextContent("Refused");
     expect(screen.getByTestId("row-4")).toBeVisible();

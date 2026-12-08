@@ -6,6 +6,25 @@ import path from 'node:path';
 import { rawHttp, withServer } from './helpers.js';
 import { RETIRED } from './retired.js';
 import { AIRLINE, findRetiredNames, RETIRED_AIRLINE_NAMES } from '../src/brand/airlineBrand.js';
+import { hopsOf } from '../src/hopsOf.js';
+import { mintDelegatedToken } from '../src/delegation.js';
+import { buildHops, newTrace } from '../src/trace.js';
+import { VERTICALS } from '../src/cast.js';
+import { tokensOf } from '../../web/src/agent-run/tokenChain.js';
+
+test('the first revealed Mock hop carries the validated claims the Tokens view consumes', () => {
+  const token = mintDelegatedToken({ userSub: 'demoUser', agentClientId: 'passenger-chat-agent' });
+  const hops = buildHops({ trace: newTrace(), cast: VERTICALS.airlines, stage: 'policy-permit', reason: 'permitted', tool: 'get_itinerary' });
+  const run = { hops, user: token.sub, actor: token.act.sub, token, decision: 'PERMIT' };
+  for (const [mode, mask] of [['mock', false], ['real', true]]) {
+    const tokens = tokensOf(hopsOf(run, { mode }).slice(0, 1));
+    assert.equal(tokens.length, 1, `${mode}: Tokens cannot disappear until a later hop`);
+    assert.equal(Boolean(tokens[0].masked), mask);
+    assert.equal(tokens[0].payload?.act?.sub, mask ? undefined : token.act.sub);
+    assert.equal(tokens[0].role, mask ? 'Token' : 'Token exchange result');
+    if (!mask) assert.deepEqual(tokens[0].payload, token);
+  }
+});
 
 test('GET /api/shelf returns the configured SHELF_URL with no web build (trailing slash trimmed), and a POST to it is not 200', async () => {
   await withServer(async (url) => {
@@ -131,8 +150,40 @@ test('UC1: consent mints act={agent}; the entitled balance read permits with the
     assert.equal(j.decision, 'PERMIT');
     assert.deepEqual(j.groups, ['privileged']);
     assert.equal(j.tier, 'Standard');
+    assert.deepEqual(j.token, c.token);
+    assert.equal(j.hopsDemo[0].request.method, 'POST');
+    assert.equal(j.hopsDemo[0].request.url, 'https://gateway.pingair.example/mcp/tool');
+    assert.equal(j.hopsDemo[4].response.status, 200);
     assert.ok(j.hops.some((h) => h.label.includes('act={agent}') || h.request.includes('act=demo-agent')));
   });
+});
+
+test('Tool and owner answers follow the selected mode, including switching during a hold', async () => {
+  await withServer(async (url) => {
+    const post = async (path, body, workspace = 'mode-switch') => {
+      const response = await fetch(`${url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'x-workspace': workspace }, body: JSON.stringify(body) });
+      return { status: response.status, json: await response.json() };
+    };
+    const consent = await post('/api/consent', { user: 'demoUser' });
+    for (const source of ['real', 'mock']) {
+      assert.equal((await post('/api/mode', { source })).status, 200);
+      const result = await post('/api/tool', { token: consent.json.token, tool: 'get_itinerary' });
+      assert.equal(result.status, 200);
+      assert.equal(result.json.hopsDemo[0].mock, source === 'mock');
+      assert.equal(Boolean(tokensOf(result.json.hopsDemo.slice(0, 1))[0].masked), source === 'real');
+    }
+    assert.equal((await post('/api/mode', { source: 'real' })).status, 200);
+    const held = await post('/api/tool', { token: consent.json.token, tool: 'update_meal_request', forUser: 'companionUser' });
+    assert.equal(held.status, 202);
+    assert.equal(held.json.hopsDemo[0].mock, false);
+    assert.equal(tokensOf(held.json.hopsDemo.slice(0, 2))[0].masked, true);
+    assert.equal((await post('/api/mode', { source: 'mock' })).status, 200);
+    const approved = await post(`/api/hold/${held.json.hold.id}`, { approve: true, as: 'companionUser' });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.json.hopsDemo.every((hop) => hop.mock), true);
+    assert.equal(Boolean(tokensOf(approved.json.hopsDemo.slice(0, 2))[0].masked), false);
+    assert.deepEqual(approved.json.token, consent.json.token, 'owner answers retain every validated claim');
+  }, { env: { MODE: 'mock', AI_ANTHROPIC_API_KEY: 'test-only-stub' } });
 });
 
 test('ROGUE ACTOR: act.sub outside the allow-list is refused at the gateway, policy never consulted', async () => {
@@ -250,7 +301,7 @@ test('rule 19: POST /api/mode switches (mock) and answers 409 when Real is not c
     const post = (body) => fetch(`${url}/api/mode`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body) });
     const ok = await post({ source: 'mock' });
     assert.equal(ok.status, 200);
-    assert.deepEqual(await ok.json(), { source: 'mock' });
+    assert.deepEqual(await ok.json(), { mode: 'mock', source: 'mock' });
     const conflict = await post({ source: 'real' });
     assert.equal(conflict.status, 409);
     assert.equal((await conflict.json()).error, 'real_not_configured');

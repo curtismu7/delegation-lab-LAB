@@ -43,6 +43,8 @@ export function createApp({
   app.use(sameOriginWrites);
   app.use((_req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
 
+  let runningMode = mode ?? modeFrom(env);
+
   const api = express.Router();
   api.use(express.json({ limit: '8kb' }));
   api.use('/health', health.router);
@@ -51,17 +53,18 @@ export function createApp({
   api.get('/scenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...buildStory(castFor(req), { hosted }), verticals: Object.keys(VERTICALS), hosted }); });
   api.get('/diagram', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(buildDiagram(castFor(req), DIAGRAM_NAMES.includes(req.query.name) ? req.query.name : DIAGRAM_NAMES[0])); });
   // What this build is, for the modal and for verifying a deploy by content (not by a 200).
-  api.get('/info', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ mode: modeFrom(), source: modeFrom(), simulated: true, hosted, realAvailable: realAvailableFrom(), version: (() => { try { return JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || null; } catch { return null; } })() }); });
+  api.get('/info', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ mode: runningMode, source: runningMode, simulated: true, hosted, realAvailable: realAvailableFrom(env), version: (() => { try { return JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || null; } catch { return null; } })() }); });
   // Rule 19: the Mock/Real toggle. Exactly { source: "mock"|"real" }; 409 when Real is not configured.
   api.post('/mode', (req, res) => {
     const body = req.body;
     if (!body || typeof body !== 'object' || Array.isArray(body) || !['mock', 'real'].includes(body.source)) {
       return res.status(400).json({ error: 'bad_source', detail: 'body must be exactly { source: "mock" | "real" }' });
     }
-    if (body.source === 'real' && !realAvailableFrom()) {
-      return res.status(409).json({ error: 'real_not_configured', detail: 'Real mode needs a live policy engine configuration (DLB_REAL_* env, owner-run). Mock keeps working.' });
+    if (body.source === 'real' && !realAvailableFrom(env)) {
+      return res.status(409).json({ error: 'real_not_configured', detail: 'Real mode needs AI_ANTHROPIC_API_KEY in this lab\'s own .env (owner-run). Mock keeps working.' });
     }
-    return res.json({ source: body.source });
+    runningMode = body.source;
+    return res.json({ mode: runningMode, source: runningMode });
   });
 
   const withWorkspace = (handler) => (req, res) => {
@@ -134,7 +137,7 @@ export function createApp({
     // 2. Policy: group gate, then tier, then the record owner. The same helper serves chat.
     let verdict;
     try {
-      verdict = evaluateForUser(store, ws, { token: body.token, tool, amount, forUser: body.forUser, cast: castFor(req), traceParent: req.headers.traceparent, mode: modeFrom(env) });
+      verdict = evaluateForUser(store, ws, { token: body.token, tool, amount, forUser: body.forUser, cast: castFor(req), traceParent: req.headers.traceparent, mode: runningMode });
     } catch (error) {
       return res.status(error.status || 500).json({ error: error.code || 'internal_error', detail: error.message });
     }
@@ -157,7 +160,7 @@ export function createApp({
     }
     const as = typeof body.as === 'string' ? body.as.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, LIMITS.clientId) : '';
     try {
-      const verdict = answerForUser(store, ws, { id: req.params.id, approve: body.approve, as, cast: castFor(req), traceParent: req.headers.traceparent, mode: modeFrom(env) });
+      const verdict = answerForUser(store, ws, { id: req.params.id, approve: body.approve, as, cast: castFor(req), traceParent: req.headers.traceparent, mode: runningMode });
       res.set('traceparent', verdict.hops[0].traceparent);
       return res.json({ ...verdict, hold: null, workspace: ws });
     } catch (error) {
@@ -181,7 +184,7 @@ export function createApp({
   // The header "Shelf" button: GET /api/shelf. Before the 404 handler and outside the web-build check, so it answers without a build.
   mountShelfRoute(api, { env });
   // The chat agent (rule 31): the presenter drives this lab's flow in words. Before the 404 handler.
-  mountChat(api, { getMode: () => mode ?? modeFrom(env), env, workspaces: store, configFile, workspaceFrom, sdk });
+  mountChat(api, { getMode: () => runningMode, env, workspaces: store, configFile, workspaceFrom, sdk });
   api.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use('/api', api);
   // Errors become short JSON. Express's default handler would send an HTML stack trace with absolute file paths.

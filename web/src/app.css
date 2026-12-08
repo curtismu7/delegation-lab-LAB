@@ -3,37 +3,7 @@ html { font-size: var(--fs, 16px); }
 :root { --font-sans: var(--font-primary); --font-size-base: var(--fs-md); --font-size-xs: var(--fs-xs); --font-size-sm: var(--fs-sm); --font-size-lg: var(--fs-lg); --font-size-xl: var(--fs-xl); --font-size-2xs: var(--fs-xs); --radius-sm: var(--r-sm); --radius-md: var(--r-md); --radius-pill: var(--r-pill); }
 body { margin: 0; background: var(--th-bg-page); color: var(--th-text); font-family: var(--font-primary); font-size: var(--fs-md); }
 code { font-family: var(--font-mono); font-size: var(--fs-xs); }
-/* App-owned layout around the canonical dark shell, compact sheet and View popover. */
-.shell-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 -16px; padding: 10px 20px; background: var(--box-dark); color: var(--on-box); border-bottom: 3px solid transparent; border-image: var(--accent-gradient) 1; }
-.shell-logo { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 4px; border-radius: var(--r-sm); background: var(--accent-gradient); color: var(--on-accent); font: 800 var(--fs-xs) var(--font-mono); }
-.shell-bar .shell-right { margin-left: auto; }
-.compact-top-menu[inert] { opacity: 0.65; }
-.shell-bar__nav { display: flex; flex: none; gap: 4px; }
-.shell-bar__nav a { padding: 6px 10px; border-radius: var(--r-sm); color: var(--on-box); text-decoration: none; font-size: var(--fs-sm); font-weight: var(--w-semi); white-space: nowrap; }
-.shell-bar__nav a[aria-current="page"] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent-line); font-weight: var(--w-bold); }
-.shell-bar .sheet > .shell-bar__nav > a { color: var(--text); }
-.shell-extras { display: inline-flex; align-items: center; gap: 8px; }
-.shell-bar .top-menu > .top-menu__row > .app-mode-sheet,
-.shell-bar .top-menu > .top-menu__row > .app-vertical-sheet,
-.shell-bar .top-menu > .top-menu__row > .app-postman,
-.shell-bar .top-menu > .top-menu__row > .app-return-sheet { display: none; }
-/* A 1600px viewport can measure 1599.99px for a container: do not strand its nav between two CSS/JS thresholds. */
-@container shell (max-width: 1599.99px) {
-  .shell-bar .top-menu > .top-menu__row > .shell-bar__nav,
-  .shell-bar .top-menu > .top-menu__row > .hide-sm,
-  .shell-bar .top-menu .top-menu__extra { display: none; }
-  .shell-bar .shell-brand { flex: 1 1 0; min-width: 0; }
-  .shell-bar h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .shell-bar .tbtn.shell__menu { display: inline-flex; }
-  .shell-bar .top-menu > .sheet .app-mode-sheet { display: flex; }
-  .shell-bar .top-menu > .sheet .app-vertical-sheet { display: flex; margin: 0; }
-  .shell-bar .top-menu > .sheet .app-postman,
-  .shell-bar .top-menu > .sheet .app-return-sheet { display: inline-flex; min-height: 44px; justify-content: flex-start; }
-}
-@media (min-width: 1600px) {
-  .shell-bar { flex-wrap: wrap; }
-}
-@media (max-width: 599px) { .shell-bar .sheet > .shell-bar__nav { display: grid; width: 100%; } }
+/* The canonical ShellBar and its phone sheet own the complete header layout. */
 /* Page frame (section 3): one centred 1100px column; the page content starts right under the shell bar (the Real-or-mock modal is a separate overlay). */
 .page { max-width: 1600px; margin: 0 auto; padding: 4px 24px 32px; }
 .page-head { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; margin: 12px 0; }
@@ -117,11 +87,3 @@ details { margin: 6px 0; } summary { cursor: pointer; font-size: var(--font-size
 .shelf-link:hover { background: var(--th-bg-hover); border-color: var(--th-accent); }
 /* The vendored ReturnLink uses the shared token names; map them to this app's tokens, for the return link only. */
 .return-link { --border: var(--th-border-strong); --surface: var(--th-bg-card); --text: var(--th-text); --focus: var(--th-status-info); }
-
-/* Floating agent column (2026-12-06): the chat as a draggable, resizable, pop-out panel. Tokens only. */
-.agentfloat-row { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; margin: 0.5rem 0 0; }
-.agentfloat-toggle { border: 1px solid var(--border, var(--muted)); border-radius: 8px; background: var(--control-bg, transparent); color: var(--text); padding: 0.35rem 0.75rem; font-size: 0.85rem; cursor: pointer; }
-.agentfloat-toggle[aria-pressed="true"] { border-color: var(--status-ok, var(--accent, var(--muted))); }
-.agentfloat-hint { font-size: 0.8rem; }
-.agentfloat-panel .agentcol { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.agentfloat-panel .agentcol__scroll, .agentfloat-panel .chat-agent__log { flex: 1 1 auto; min-height: 0; }

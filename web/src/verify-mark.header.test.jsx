@@ -11,7 +11,7 @@ function withShelf(payload) {
     return url === "/api/shelf" ? json(payload) : json({}, 404);
   });
 }
-beforeEach(() => { window.location.hash = ""; });
+beforeEach(() => { window.history.replaceState(null, "", "/"); });
 afterEach(() => cleanup());
 
 describe("verification mark in the header", () => {
@@ -19,12 +19,12 @@ describe("verification mark in the header", () => {
     withShelf({ shelfUrl: "http://shelf.example", demos: [{ id: "other-lab", verification: mark("in-progress", "In progress") }, { id: "delegation-lab", verification: mark("verified", "Verified", { note: "Every gate decision run on the mock" }) }] });
     render(<App />);
     await screen.findByRole("navigation", { name: "Lab sections" });
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
     const bar = within(screen.getByTestId("top-menu"));
-    expect(await bar.findByText("Verified")).toBeInTheDocument();
     expect(await bar.findByRole("link", { name: /Shelf/ })).toBeInTheDocument();
     expect(bar.queryByText("In progress")).toBeNull();
     expect(document.querySelectorAll(".verify")).toHaveLength(1);
-    expect(bar.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every gate decision run on the mock"));
+    expect(screen.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every gate decision run on the mock"));
   });
 
   it("shows nothing when the lab is opened on its own port (only { shelfUrl }) or the shelf has no mark for it", async () => {

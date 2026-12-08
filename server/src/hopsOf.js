@@ -8,9 +8,21 @@ import catalog from './vendor/hop-catalog.json' with { type: 'json' };
 const ACTOR = { agent: 'agent', gateway: 'gateway', authz: 'policy', directory: 'policy', tool: 'mcp' };
 
 const parse = (text, fallback) => {
-  // The lab's hop request/response are display strings (headers + body). Keep them as text bodies —
-  // the evidence views render a request/response object with a `body` string fine.
-  return { body: String(text ?? fallback ?? '') };
+  // Keep transport headers structured so hop-detail redacts credentials in Real. The complete
+  // non-HTTP record stays readable as text; HTTP request/status lines retain structured fields.
+  const raw = String(text ?? fallback ?? '');
+  const headers = {};
+  for (const line of raw.split('\n')) {
+    const match = /^(Authorization|traceparent|content-type):\s*(.*)$/i.exec(line);
+    if (match) headers[match[1].toLowerCase()] = match[2];
+  }
+  const request = /^([A-Z]+)\s+(https:\/\/\S+)/.exec(raw);
+  const response = /^HTTP\/1\.1\s+(\d{3})(?:\s+(.*))?/.exec(raw);
+  return {
+    ...(Object.keys(headers).length ? { headers } : {}),
+    ...(request ? { method: request[1], url: request[2] } : response ? { status: Number(response[1]) } : { text: raw }),
+    body: raw,
+  };
 };
 
 function verdictFor(hop, result) {
@@ -83,7 +95,18 @@ export function hopsOf(run, { mode = 'mock' } = {}) {
       verdict: verdictFor(h, run),
       mock: mode === 'mock',
       traceparent: h.traceparent,
-      request: parse(h.request),
+      request: {
+        ...parse(h.request),
+        // The shared token reader accepts decoded claims, not this lab's human-readable
+        // `<delegated: sub=…>` description. Mock shows the claims it actually validated;
+        // Real keeps a bare, recognized mask and never supplies decodable token material.
+        ...(h.n === 1 && (h.from === run.actor || run.user || run.requestedBy) ? {
+          ...(mode === 'mock' ? { delegatedToken: {
+            header: { alg: 'none', typ: 'token-exchange+jwt' },
+            payload: { ...run.token, iss: run.token?.iss ?? 'delegation-lab (mock)', sub: run.token?.sub ?? run.user, ...(run.actor ? { act: { sub: run.actor } } : {}) },
+          } } : { delegatedToken: { token: '<redacted>' } }),
+        } : {}),
+      },
       response: parse(h.response),
     },
     catalog,

@@ -23,7 +23,9 @@ const optionalAgentRun = () => ({
 });
 
 export default defineConfig({
-  plugins: [optionalAgentRun(), react()],
+  // The kit's tests use classic JSX; production uses React's automatic JSX runtime.
+  plugins: [optionalAgentRun(), react(process.env.VITEST ? { jsxRuntime: "classic" } : {})],
   server: { host: "127.0.0.1", port: Number(process.env.VITE_PORT) || 5151, strictPort: true, proxy: { "/api": api } },
-  test: { environment: "jsdom", globals: true, setupFiles: "./src/testSetup.js" },
+  // Match the entry point's React binding in Vitest for classic JSX modules.
+  test: { environment: "jsdom", globals: true, setupFiles: ["./src/classicReact.js", "./src/testSetup.js"] },
 });
