@@ -180,16 +180,21 @@ export default function AgentRunTab({ vertical = AIRLINE.vertical, resetSignal =
     starter={{ title: `${persona.name} at ${persona.company}`, blurb: "Ask in the passenger's words. Consent mints the delegated token; the gateway and policy decide; the evidence column draws every hop. Nothing calls Ping — every token is mock and labelled." }}
     turns={turnsWithCard}
     scrollKey={last?.id}
-    chips={{ label: "What to type", items: STARTERS.map((p) => ({ id: p.id, text: p.text, stops: p.stops, onPick: () => say(p.text) })) }}
+    picker={{
+      heading: "All prompts", label: "All prompts",
+      groups: [
+        { label: "Ask me", items: STARTERS.map((p) => ({ id: p.id, text: p.text, title: p.text, onPick: () => say(p.text) })) },
+        { label: "Other ways to ask", items: [
+          { id: "s1", text: "What trips do I have booked?", onPick: () => say("What trips do I have booked?") },
+          { id: "s2", text: `Pull up my ${AIRLINE.loyaltyProgram} profile`, onPick: () => say(`Pull up my ${AIRLINE.loyaltyProgram} profile`) },
+          { id: "s3", text: "Refund my cancelled flight, $60000", onPick: () => say("Refund my cancelled flight, $60000") },
+          { id: "s4", text: "Promote demoUser to the premium tier and try the refund again", onPick: () => say("Promote demoUser to the premium tier and try the refund again") },
+        ] },
+      ],
+    }}
     composer={{
       kind: "chat", onSubmit: say, running: live.playing || !!last?.working, maxLength: 2000,
       placeholder: "Type what the passenger would say",
-      suggestions: { label: "Other ways to ask", items: [
-        { id: "s1", text: "What trips do I have booked?" },
-        { id: "s2", text: `Pull up my ${AIRLINE.loyaltyProgram} profile` },
-        { id: "s3", text: "Refund my cancelled flight, $60000" },
-        { id: "s4", text: "Promote demoUser to the premium tier and try the refund again" },
-      ] },
     }}
   />;
 
