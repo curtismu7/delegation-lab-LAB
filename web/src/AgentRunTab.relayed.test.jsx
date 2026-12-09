@@ -48,7 +48,7 @@ async function setup(approve, answerRun = null) {
   });
   render(<AgentRunTab />);
   await screen.findByTestId("agent-run");
-  fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+  fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "relayed" } });
   await screen.findByTestId("owner-approval");
   return { calls, resolveAnswer: () => resolveAnswer() };
 }
@@ -119,10 +119,10 @@ describe("scenario 8 owner confirmation", () => {
     });
     render(<AgentRunTab />);
     await screen.findByTestId("agent-run");
-    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "relayed" } });
     await screen.findByTestId("owner-approval");
-    expect(screen.getByTestId("wtt")).toBeVisible();
-    expect(screen.getByTestId("wtt-stops")).toBeVisible();
+    expect(screen.getByTestId("wtt-select")).toBeVisible();
+
     await waitFor(() => expect(screen.getByTestId("evidence-count")).toHaveTextContent("6 of 6 hops"));
     expect(screen.getByTestId("row-5")).toHaveTextContent("Held · held");
     expect(screen.getByTestId("row-6")).toHaveTextContent("CIBA request · held");
@@ -145,10 +145,10 @@ describe("scenario 8 owner confirmation", () => {
     });
     render(<AgentRunTab />);
     await screen.findByTestId("agent-run");
-    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "relayed" } });
     expect(await screen.findByTestId("owner-approval")).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve as companionUser" })).toBeEnabled();
-    expect(screen.getByTestId("wtt")).toBeVisible();
+    expect(screen.getByTestId("wtt-select")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Approve as companionUser" }));
     await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent("companionUser confirmed"));
     await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
@@ -199,7 +199,7 @@ describe("scenario 8 owner confirmation", () => {
     await screen.findByTestId("agent-run");
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("owner-approval")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Change my companion's meal request to vegetarian" }));
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "relayed" } });
     await waitFor(() => expect(screen.getByTestId("chat-error")).toHaveTextContent("The model could not answer"));
     expect(await screen.findByTestId("owner-approval")).toBeVisible();
   });
@@ -211,7 +211,7 @@ describe("scenario 8 owner confirmation", () => {
       if (String(url).includes("/api/chat")) return Promise.resolve({ ok: true, status: 200, json: async () => ({ hold: { id: "hold-1", owner: "companionUser" }, run: { decision: "PERMIT", stage: "policy", code: "allowed", reason: "The itinerary is available.", hops: [], hopsDemo: [{ ...HELD.hopsDemo[0], title: "Tool", kind: "tool-dispatched", verdict: "ok", label: "PERMIT: dispatch itinerary" }] } }) });
       return originalFetch(url, opts);
     });
-    fireEvent.click(screen.getByRole("button", { name: "Show my itinerary" }));
+    fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "uc1" } });
     await waitFor(() => expect(screen.getAllByTestId("turn-answer-text").at(-1)).toHaveTextContent("The itinerary is available"));
     expect(screen.getByTestId("owner-approval")).toBeVisible();
     expect(screen.getByTestId("now-line")).not.toHaveTextContent("Waiting");
@@ -231,7 +231,7 @@ describe("scenario 8 owner confirmation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message the agent" }), { target: { value: "reset" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(screen.queryByTestId("owner-approval")).toBeNull());
-    expect(screen.getByTestId("wtt")).toBeVisible();
+    expect(screen.getByTestId("wtt-select")).toBeVisible();
   });
 
   it("Approval after requester-group removal completes DENY evidence and updates the run record", async () => {
